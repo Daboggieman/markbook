@@ -12,77 +12,66 @@
 # Error details
 
 ```
-Error: expect(locator).toBeVisible() failed
+Test timeout of 30000ms exceeded.
+```
 
-Locator: getByLabel('Authenticator code')
-Expected: visible
-Timeout: 5000ms
-Error: element(s) not found
-
+```
+Error: locator.click: Test timeout of 30000ms exceeded.
 Call log:
-  - Expect "toBeVisible" getByLabel('Authenticator code') with timeout 5000ms
-  - waiting for getByLabel('Authenticator code')
+  - waiting for getByRole('button', { name: 'Start review' })
 
 ```
 
+# Page snapshot
+
 ```yaml
-- navigation "Main":
-  - list:
-    - listitem:
-      - link "Dashboard":
-        - /url: /
-    - listitem:
-      - link "Academic":
-        - /url: /academic
-    - listitem:
-      - link "Students":
-        - /url: /students
-    - listitem:
-      - link "Assessments":
-        - /url: /assessments
-    - listitem:
-      - link "Users":
-        - /url: /users
-    - listitem:
-      - link "Reports":
-        - /url: /reports
-- main:
-  - paragraph: admin · admin@seed.school
-  - button "Sign out"
-  - heading "Score sheet approved" [level=2]
-  - paragraph: Type scores; m = missing, a = absent, e = exempt. Enter/↓ next student, ↑ back, Tab next column.
-  - heading "3 students" [level=3]
-  - table:
-    - rowgroup:
-      - row "Student First CA /10 Exam /60":
-        - columnheader "Student"
-        - columnheader "First CA /10"
-        - columnheader "Exam /60"
-    - rowgroup:
-      - row "Ada E2E 9.00 28.00":
-        - cell "Ada E2E"
-        - cell "9.00":
-          - textbox "Ada E2E First CA" [disabled]: "9.00"
-        - cell "28.00":
-          - textbox "Ada E2E Exam" [disabled]: "28.00"
-      - row "Bayo E2E 8.00 28.00":
-        - cell "Bayo E2E"
-        - cell "8.00":
-          - textbox "Bayo E2E First CA" [disabled]: "8.00"
-        - cell "28.00":
-          - textbox "Bayo E2E Exam" [disabled]: "28.00"
-      - row "Chidi E2E 8.00 28.00":
-        - cell "Chidi E2E"
-        - cell "8.00":
-          - textbox "Chidi E2E First CA" [disabled]: "8.00"
-        - cell "28.00":
-          - textbox "Chidi E2E Exam" [disabled]: "28.00"
-  - paragraph: Scores are frozen in the approved state.
-  - region "Workflow actions":
-    - text: Password
-    - textbox "Confirm password": Dev-Admin-2026
-    - button "Confirm"
-    - button "Cancel"
+- generic [ref=f1e3]:
+  - navigation "Main" [ref=f1e4]:
+    - list [ref=f1e5]:
+      - listitem [ref=f1e6]:
+        - link "Dashboard" [ref=f1e7] [cursor=pointer]:
+          - /url: /
+      - listitem [ref=f1e8]:
+        - link "Assessments" [ref=f1e9] [cursor=pointer]:
+          - /url: /assessments
+  - main [ref=f1e10]:
+    - generic [ref=f1e11]:
+      - paragraph [ref=f1e12]: e2e-reviewer · e2e-reviewer@seed.school
+      - button "Sign out" [ref=f1e13] [cursor=pointer]
+    - generic [ref=f1e14]:
+      - heading "Score sheet draft" [level=2] [ref=f1e15]
+      - paragraph [ref=f1e16]: Type scores; m = missing, a = absent, e = exempt. Enter/↓ next student, ↑ back, Tab next column.
+      - generic [ref=f1e17]:
+        - heading "3 students" [level=3] [ref=f1e19]
+        - table [ref=f1e20]:
+          - rowgroup [ref=f1e21]:
+            - row [ref=f1e22]:
+              - columnheader "Student" [ref=f1e23]
+              - columnheader "First CA /10" [ref=f1e24]:
+                - text: First CA
+                - generic [ref=f1e25]: /10
+              - columnheader "Exam /60" [ref=f1e26]:
+                - text: Exam
+                - generic [ref=f1e27]: /60
+          - rowgroup [ref=f1e28]:
+            - row [ref=f1e29]:
+              - cell "Ada E2E" [ref=f1e30]
+              - cell [ref=f1e31]:
+                - textbox "Ada E2E First CA" [disabled] [ref=f1e32]: "8.00"
+              - cell [ref=f1e33]:
+                - textbox "Ada E2E Exam" [disabled] [ref=f1e34]: "28.00"
+            - row [ref=f1e35]:
+              - cell "Bayo E2E" [ref=f1e36]
+              - cell [ref=f1e37]:
+                - textbox "Bayo E2E First CA" [disabled] [ref=f1e38]: "8.00"
+              - cell [ref=f1e39]:
+                - textbox "Bayo E2E Exam" [disabled] [ref=f1e40]: "28.00"
+            - row [ref=f1e41]:
+              - cell "Chidi E2E" [ref=f1e42]
+              - cell [ref=f1e43]:
+                - textbox "Chidi E2E First CA" [disabled] [ref=f1e44]: "8.00"
+              - cell [ref=f1e45]:
+                - textbox "Chidi E2E Exam" [disabled] [ref=f1e46]: "28.00"
 ```
 
 # Test source
@@ -146,7 +135,8 @@ Call log:
   56  | test("reviewer starts the review; admin approves and locks with step-up", async ({ page }) => {
   57  |   await loginToken(page, REVIEWER.email, REVIEWER.password);
   58  |   await page.goto(`/assessments/${world.assessmentId}/sheet`);
-  59  |   await page.getByRole("button", { name: "Start review" }).click();
+> 59  |   await page.getByRole("button", { name: "Start review" }).click();
+      |                                                            ^ Error: locator.click: Test timeout of 30000ms exceeded.
   60  |   await expect(page.getByText("under_review").first()).toBeVisible();
   61  | 
   62  |   await loginToken(page, "admin@seed.school", "Dev-Admin-2026");
@@ -162,8 +152,7 @@ Call log:
   72  |   await page.getByLabel("Confirm password").fill("Dev-Admin-2026");
   73  |   await page.getByRole("button", { name: "Confirm" }).click();
   74  |   const lockTotp = page.getByLabel("Authenticator code");
-> 75  |   await expect(lockTotp).toBeVisible();
-      |                          ^ Error: expect(locator).toBeVisible() failed
+  75  |   await expect(lockTotp).toBeVisible();
   76  |   await lockTotp.fill(totpNow(adminMfa.secret));
   77  |   await page.getByRole("button", { name: "Confirm" }).click();
   78  |   await expect(page.getByText("locked").first()).toBeVisible();
