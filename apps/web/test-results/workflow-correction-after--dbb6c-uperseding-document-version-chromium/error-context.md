@@ -6,80 +6,63 @@
 
 # Test info
 
-- Name: workflow.spec.ts >> reviewer starts the review; admin approves and locks with step-up
-- Location: e2e/workflow.spec.ts:56:1
+- Name: workflow.spec.ts >> correction after publish creates a superseding document version
+- Location: e2e/workflow.spec.ts:95:1
 
 # Error details
 
 ```
-Test timeout of 30000ms exceeded.
-```
+Error: expect(locator).toBeVisible() failed
 
-```
-Error: locator.click: Test timeout of 30000ms exceeded.
+Locator: getByRole('cell', { name: 'v2' }).first()
+Expected: visible
+Timeout: 5000ms
+Error: element(s) not found
+
 Call log:
-  - waiting for getByRole('button', { name: 'Start review' })
+  - Expect "toBeVisible" getByRole('cell', { name: 'v2' }).first() with timeout 5000ms
+  - waiting for getByRole('cell', { name: 'v2' }).first()
 
 ```
-
-# Page snapshot
 
 ```yaml
-- generic [ref=f1e3]:
-  - navigation "Main" [ref=f1e4]:
-    - list [ref=f1e5]:
-      - listitem [ref=f1e6]:
-        - link "Dashboard" [ref=f1e7] [cursor=pointer]:
-          - /url: /
-      - listitem [ref=f1e8]:
-        - link "Assessments" [ref=f1e9] [cursor=pointer]:
-          - /url: /assessments
-  - main [ref=f1e10]:
-    - generic [ref=f1e11]:
-      - paragraph [ref=f1e12]: e2e-reviewer · e2e-reviewer@seed.school
-      - button "Sign out" [ref=f1e13] [cursor=pointer]
-    - generic [ref=f1e14]:
-      - heading "Score sheet draft" [level=2] [ref=f1e15]
-      - paragraph [ref=f1e16]: Type scores; m = missing, a = absent, e = exempt. Enter/↓ next student, ↑ back, Tab next column.
-      - generic [ref=f1e17]:
-        - heading "3 students" [level=3] [ref=f1e19]
-        - table [ref=f1e20]:
-          - rowgroup [ref=f1e21]:
-            - row [ref=f1e22]:
-              - columnheader "Student" [ref=f1e23]
-              - columnheader "First CA /10" [ref=f1e24]:
-                - text: First CA
-                - generic [ref=f1e25]: /10
-              - columnheader "Exam /60" [ref=f1e26]:
-                - text: Exam
-                - generic [ref=f1e27]: /60
-          - rowgroup [ref=f1e28]:
-            - row [ref=f1e29]:
-              - cell "Ada E2E" [ref=f1e30]
-              - cell [ref=f1e31]:
-                - textbox "Ada E2E First CA" [disabled] [ref=f1e32]: "8.00"
-              - cell [ref=f1e33]:
-                - textbox "Ada E2E Exam" [disabled] [ref=f1e34]: "28.00"
-            - row [ref=f1e35]:
-              - cell "Bayo E2E" [ref=f1e36]
-              - cell [ref=f1e37]:
-                - textbox "Bayo E2E First CA" [disabled] [ref=f1e38]: "8.00"
-              - cell [ref=f1e39]:
-                - textbox "Bayo E2E Exam" [disabled] [ref=f1e40]: "28.00"
-            - row [ref=f1e41]:
-              - cell "Chidi E2E" [ref=f1e42]
-              - cell [ref=f1e43]:
-                - textbox "Chidi E2E First CA" [disabled] [ref=f1e44]: "8.00"
-              - cell [ref=f1e45]:
-                - textbox "Chidi E2E Exam" [disabled] [ref=f1e46]: "28.00"
+- navigation "Main":
+  - list:
+    - listitem:
+      - link "Dashboard":
+        - /url: /
+    - listitem:
+      - link "Academic":
+        - /url: /academic
+    - listitem:
+      - link "Students":
+        - /url: /students
+    - listitem:
+      - link "Assessments":
+        - /url: /assessments
+    - listitem:
+      - link "Users":
+        - /url: /users
+    - listitem:
+      - link "Reports":
+        - /url: /reports
+- main:
+  - paragraph: admin · admin@seed.school
+  - button "Sign out"
+  - heading "Reports" [level=2]
+  - heading "Published assessments" [level=3]
+  - text: Assessment
+  - combobox "Assessment":
+    - option "—"
+    - option "06b0add7… (published)" [selected]
+    - option "06b0ad66… (published)"
+  - button "Generate report cards"
+  - paragraph: No documents yet for this assessment.
 ```
 
 # Test source
 
 ```ts
-  1   | /**
-  2   |  * The Phase 6 exit walk, over the REAL app and REAL API (spec §16):
-  3   |  * teacher enters + submits → reviewer starts review → admin approves,
   4   |  * locks (step-up), publishes (step-up + MFA) → correction after publish.
   5   |  *
   6   |  * Run (runbook):
@@ -135,8 +118,7 @@ Call log:
   56  | test("reviewer starts the review; admin approves and locks with step-up", async ({ page }) => {
   57  |   await loginToken(page, REVIEWER.email, REVIEWER.password);
   58  |   await page.goto(`/assessments/${world.assessmentId}/sheet`);
-> 59  |   await page.getByRole("button", { name: "Start review" }).click();
-      |                                                            ^ Error: locator.click: Test timeout of 30000ms exceeded.
+  59  |   await page.getByRole("button", { name: "Start review" }).click();
   60  |   await expect(page.getByText("under_review").first()).toBeVisible();
   61  | 
   62  |   await loginToken(page, "admin@seed.school", "Dev-Admin-2026");
@@ -181,7 +163,8 @@ Call log:
   101 |   // the document list (Reports screen) then shows v2 rows superseding v1
   102 |   await page.goto("/reports");
   103 |   await page.getByLabel("Assessment").selectOption(world.assessmentId);
-  104 |   await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
+> 104 |   await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
+      |                                                                ^ Error: expect(locator).toBeVisible() failed
   105 | });
   106 | 
 ```

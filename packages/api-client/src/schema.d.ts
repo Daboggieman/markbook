@@ -73,6 +73,10 @@ export interface paths {
         /**
          * Logout
          * @description Revoke the current session (spec Â§7.1).
+         *
+         *     Self-service: any signed-in principal may end their OWN session — a
+         *     permission gate here (e.g. sessions.manage) would 403 every ordinary
+         *     user's sign-out button.
          */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;

@@ -110,14 +110,23 @@ const authedFetch: typeof fetch = async (input, init) => {
   if (access && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${access}`);
   }
-  // A fresh Request per call so a 401-retry can re-send the body.
-  const source = input instanceof Request ? input.clone() : input;
+  // A fresh Request per call so a 401-retry can re-send the body: cloning
+  // the ORIGINAL input per attempt — a Request's body can only be read
+  // once, so building from a clone that a previous attempt already consumed
+  // throws "body is disturbed" and kills the retry mid-flight.
   const build = (): Request =>
     input instanceof Request
-      ? new Request(source, { headers })
-      : new Request(source, { ...(init ?? {}), headers });
+      ? new Request(input.clone(), { headers })
+      : new Request(input, { ...(init ?? {}), headers });
   let res = await fetch(build());
-  if (res.status === 401 && tokens.access) {
+  if (
+    res.status === 401 &&
+    tokens.access &&
+    // The auth endpoints' 401s are the MESSAGE (MFA_REQUIRED, reuse
+    // detection, bad credentials) — rotating and retrying would only
+    // consume the family and loop; surface them to the caller untouched.
+    !String(input instanceof Request ? input.url : input).includes("/auth/")
+  ) {
     // refreshAccessToken is single-flight — concurrent 401s share one rotation
     const fresh = await refreshAccessToken();
     if (fresh) {
