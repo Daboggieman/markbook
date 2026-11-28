@@ -335,6 +335,15 @@ export async function loginToken(
   email: string,
   password: string,
 ): Promise<void> {
+  // Tests reuse one page across users (reviewer → admin): a lingering
+  // session makes /login bounce to the dashboard before the form renders.
+  // Sign out through the app itself — the honest path; it revokes the
+  // session server-side AND clears the client tokens.
+  const signOut = page.getByRole("button", { name: "Sign out" });
+  if (await signOut.isVisible().catch(() => false)) {
+    await signOut.click();
+    await page.getByLabel("Email").waitFor();
+  }
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);

@@ -64,9 +64,16 @@ test("reviewer starts the review; admin approves and locks with step-up", async 
   await page.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText("approved").first()).toBeVisible();
 
-  // lock — the step-up dialog demands the password
+  // lock — step-up: password first; the admin is MFA-enrolled, so the API
+  // answers MFA_REQUIRED and the authenticator field reveals (the reauth
+  // contract is strict for every MFA user — publish merely requires the
+  // stronger claim)
   await page.getByRole("button", { name: "Lock results" }).click();
   await page.getByLabel("Confirm password").fill("Dev-Admin-2026");
+  await page.getByRole("button", { name: "Confirm" }).click();
+  const lockTotp = page.getByLabel("Authenticator code");
+  await expect(lockTotp).toBeVisible();
+  await lockTotp.fill(totpNow(adminMfa.secret));
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText("locked").first()).toBeVisible();
 });
