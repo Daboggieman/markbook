@@ -23,52 +23,58 @@ Call log:
   - Expect "toBeVisible" getByRole('cell', { name: 'v2' }).first() with timeout 5000ms
   - waiting for getByRole('cell', { name: 'v2' }).first()
 
+
+Call Log:
+- Timeout 20000ms exceeded while waiting on the predicate
 ```
 
+# Page snapshot
+
 ```yaml
-- navigation "Main":
-  - list:
-    - listitem:
-      - link "Dashboard":
-        - /url: /
-    - listitem:
-      - link "Academic":
-        - /url: /academic
-    - listitem:
-      - link "Students":
-        - /url: /students
-    - listitem:
-      - link "Assessments":
-        - /url: /assessments
-    - listitem:
-      - link "Users":
-        - /url: /users
-    - listitem:
-      - link "Reports":
-        - /url: /reports
-- main:
-  - paragraph: admin · admin@seed.school
-  - button "Sign out"
-  - heading "Reports" [level=2]
-  - heading "Published assessments" [level=3]
-  - text: Assessment
-  - combobox "Assessment":
-    - option "—"
-    - option "06b0add7… (published)" [selected]
-    - option "06b0ad66… (published)"
-  - button "Generate report cards"
-  - paragraph: No documents yet for this assessment.
+- generic [ref=f6e3]:
+  - navigation "Main" [ref=f6e4]:
+    - list [ref=f6e5]:
+      - listitem [ref=f6e6]:
+        - link "Dashboard" [ref=f6e7] [cursor=pointer]:
+          - /url: /
+      - listitem [ref=f6e8]:
+        - link "Academic" [ref=f6e9] [cursor=pointer]:
+          - /url: /academic
+      - listitem [ref=f6e10]:
+        - link "Students" [ref=f6e11] [cursor=pointer]:
+          - /url: /students
+      - listitem [ref=f6e12]:
+        - link "Assessments" [ref=f6e13] [cursor=pointer]:
+          - /url: /assessments
+      - listitem [ref=f6e14]:
+        - link "Users" [ref=f6e15] [cursor=pointer]:
+          - /url: /users
+      - listitem [ref=f6e16]:
+        - link "Reports" [ref=f6e17] [cursor=pointer]:
+          - /url: /reports
+  - main [ref=f6e18]:
+    - generic [ref=f6e19]:
+      - paragraph [ref=f6e20]: admin · admin@seed.school
+      - button "Sign out" [ref=f6e21] [cursor=pointer]
+    - generic [ref=f6e22]:
+      - heading "Reports" [level=2] [ref=f6e23]
+      - generic [ref=f6e24]:
+        - heading "Published assessments" [level=3] [ref=f6e26]
+        - generic [ref=f6e27]:
+          - generic [ref=f6e28]: Assessment
+          - combobox "Assessment" [ref=f6e29]:
+            - option "—"
+            - option "06b0ae04… (published)" [selected]
+            - option "06b0adec… (published)"
+            - option "06b0add7… (published)"
+            - option "06b0ad66… (published)"
+        - button "Generate report cards" [ref=f6e30] [cursor=pointer]
+      - paragraph [ref=f6e31]: No documents yet for this assessment.
 ```
 
 # Test source
 
 ```ts
-  4   |  * locks (step-up), publishes (step-up + MFA) → correction after publish.
-  5   |  *
-  6   |  * Run (runbook):
-  7   |  *   1. compose dev DB + `scripts/upgrade_dev.py` + `scripts/seed_dev_admin.py`
-  8   |  *   2. API on :8001, then `npm run e2e` in apps/web (starts Vite itself)
-  9   |  *
   10  |  * MFA: seeding enrolls the ADMIN via /users/me/mfa/setup + /verify using
   11  |  * the local TOTP helper — the publish step then completes the real
   12  |  * reauth+TOTP dialog the spec demands.
@@ -160,11 +166,17 @@ Call log:
   98  |   await page.getByRole("button", { name: "Correct results" }).click();
   99  |   await page.getByLabel("Correct results reason").fill("E2E: exam recheck");
   100 |   await page.getByRole("button", { name: "Confirm Correct results" }).click();
-  101 |   // the document list (Reports screen) then shows v2 rows superseding v1
-  102 |   await page.goto("/reports");
-  103 |   await page.getByLabel("Assessment").selectOption(world.assessmentId);
-> 104 |   await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
-      |                                                                ^ Error: expect(locator).toBeVisible() failed
-  105 | });
-  106 | 
+  101 |   // the document list (Reports screen) then shows v2 rows superseding v1 —
+  102 |   // minted ASYNCHRONOUSLY by the document job, so poll: reload + reselect
+  103 |   // until v2 lands (a user would refresh the screen)
+  104 |   await page.goto("/reports");
+  105 |   await page.getByLabel("Assessment").selectOption(world.assessmentId);
+  106 |   await expect(async () => {
+  107 |     await page.reload();
+  108 |     await page.getByLabel("Assessment").selectOption(world.assessmentId);
+  109 |     await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
+> 110 |   }).toPass({ timeout: 20_000 });
+      |      ^ Error: expect(locator).toBeVisible() failed
+  111 | });
+  112 | 
 ```

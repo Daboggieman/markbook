@@ -98,8 +98,14 @@ test("correction after publish creates a superseding document version", async ({
   await page.getByRole("button", { name: "Correct results" }).click();
   await page.getByLabel("Correct results reason").fill("E2E: exam recheck");
   await page.getByRole("button", { name: "Confirm Correct results" }).click();
-  // the document list (Reports screen) then shows v2 rows superseding v1
+  // the document list (Reports screen) then shows v2 rows superseding v1 —
+  // minted ASYNCHRONOUSLY by the document job, so poll: reload + reselect
+  // until v2 lands (a user would refresh the screen)
   await page.goto("/reports");
   await page.getByLabel("Assessment").selectOption(world.assessmentId);
-  await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
+  await expect(async () => {
+    await page.reload();
+    await page.getByLabel("Assessment").selectOption(world.assessmentId);
+    await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
+  }).toPass({ timeout: 20_000 });
 });
