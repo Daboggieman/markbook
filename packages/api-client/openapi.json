@@ -121,7 +121,7 @@
           "auth"
         ],
         "summary": "Logout",
-        "description": "Revoke the current session (spec \u00c2\u00a77.1).",
+        "description": "Revoke the current session (spec \u00c2\u00a77.1).\n\nSelf-service: any signed-in principal may end their OWN session \u2014 a\npermission gate here (e.g. sessions.manage) would 403 every ordinary\nuser's sign-out button.",
         "operationId": "logout_api_v1_auth_logout_post",
         "responses": {
           "200": {

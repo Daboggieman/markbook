@@ -75,14 +75,20 @@ async def refresh(body: schemas.RefreshRequest) -> schemas.RefreshResponse:
 
 @router.post("/logout")
 async def logout(
-    actor: Actor = Depends(require("sessions.manage")),
+    actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Revoke the current session (spec Â§7.1)."""
+    """Revoke the current session (spec Â§7.1).
+
+    Self-service: any signed-in principal may end their OWN session — a
+    permission gate here (e.g. sessions.manage) would 403 every ordinary
+    user's sign-out button.
+    """
     from app.identity.repository import IdentityRepository
 
     repo = IdentityRepository(session)
     await repo.revoke_session(actor.session_id)
+    await session.commit()
     return {"status": "logged_out"}
 
 
