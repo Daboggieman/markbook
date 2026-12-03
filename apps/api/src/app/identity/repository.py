@@ -129,3 +129,17 @@ class IdentityRepository:
         await self._s.execute(
             update(Device).where(Device.id == device_id).values(revoked_at=datetime.now(UTC))
         )
+
+    async def touch_device(self, device: Device) -> None:
+        from datetime import UTC, datetime
+
+        device.last_seen_at = datetime.now(UTC)
+        await self._s.flush()
+
+    async def list_devices(self, *, user_id: UUID, school_id: UUID) -> list[Device]:
+        result = await self._s.execute(
+            select(Device)
+            .where(Device.user_id == user_id, Device.school_id == school_id)
+            .order_by(Device.registered_at)
+        )
+        return list(result.scalars().all())

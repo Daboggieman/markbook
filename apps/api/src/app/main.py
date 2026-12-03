@@ -120,7 +120,7 @@ def create_app() -> FastAPI:
 
     # Import and include routers here. Phase 2 adds people and academic;
     # Phase 3 adds assessment; Phase 4 adds grading; Phase 5 adds workflow
-    # and documents.
+    # and documents; Phase 7 adds sync.
     from app.academic.router import router as academic_router
     from app.access.router import router as access_router
     from app.assessment.router import router as assessment_router
@@ -128,6 +128,7 @@ def create_app() -> FastAPI:
     from app.grading.router import router as grading_router
     from app.identity.router import router as identity_router
     from app.people.router import router as people_router
+    from app.sync.router import router as sync_router
     from app.workflow.router import router as workflow_router
 
     app.include_router(identity_router, prefix="/api/v1", tags=["identity"])
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
     app.include_router(grading_router, prefix="/api/v1")
     app.include_router(workflow_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")
+    app.include_router(sync_router, prefix="/api/v1")
 
     return app
 

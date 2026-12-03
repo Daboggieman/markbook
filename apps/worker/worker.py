@@ -92,6 +92,7 @@ from app.grading import models as grading_models  # noqa: F401, E402
 from app.grading.jobs import process_results  # noqa: E402  — registered below
 from app.identity import models as identity_models  # noqa: F401, E402
 from app.people import models as people_models  # noqa: F401, E402
+from app.sync import models as sync_models  # noqa: F401, E402
 from app.workflow import models as workflow_models  # noqa: F401, E402
 
 JOB_FUNCTIONS: list[Callable[..., Any]] = [

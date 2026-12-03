@@ -16,6 +16,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/assessments", label: "Assessments", permission: "assessments.view" },
   { to: "/users", label: "Users", permission: "users.view" },
   { to: "/reports", label: "Reports", permission: "reports.view" },
+  // self-service: every signed-in user owns devices
+  { to: "/devices", label: "Devices" },
 ];
 
 export function ShellPage() {
