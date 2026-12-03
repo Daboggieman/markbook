@@ -55,6 +55,9 @@ class SyncOpIn(BaseModel):
     value: str | None = None
     base_version: int | None = None
     client_time: datetime | None = None
+    # §11.4's resolution note: present on a CONFLICT RESOLUTION op (the user
+    # picked a side); lands in score_changes.reason and the audit trail.
+    reason: Annotated[str | None, Field(max_length=500)] = None
 
 
 class SyncPushRequest(BaseModel):
