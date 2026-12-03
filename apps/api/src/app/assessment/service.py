@@ -333,6 +333,42 @@ class AssessmentService:
         assignments. Same assignment resolution, one definition."""
         await self._check_enter_scope(assessment, actor, scope, permission=permission)
 
+    async def get_score_cell(
+        self,
+        school_id: UUID,
+        *,
+        assessment_id: UUID,
+        subject_enrolment_id: UUID,
+        component_key: str,
+    ) -> schemas.ScoreCell | None:
+        """Public seam for the sync module (Phase 7 §11.4): the cell's current
+        server value and version, for the conflict view ("mine vs server")."""
+        score = await self._repo.get_score_for_cell(
+            school_id,
+            assessment_id=assessment_id,
+            subject_enrolment_id=subject_enrolment_id,
+            component_key=component_key,
+        )
+        if score is None:
+            return None
+        return schemas.ScoreCell.model_validate(score)
+
+    async def list_assigned_editable(self, actor: Actor) -> list[Assessment]:
+        """Public seam for the sync module (Phase 7 §11.1): the actor's
+        ASSIGNED assessments in EDITABLE states — the offline cache's scope
+        (spec §11: offline is limited to entering CA scores, so nothing else
+        is ever cached)."""
+        from app.assessment.models import EDITABLE_STATES
+
+        out: list[Assessment] = []
+        for state in sorted(EDITABLE_STATES):
+            out.extend(
+                await self._repo.list_assessments(
+                    actor.school_id, workflow_state=state, teacher_user_id=actor.user_id
+                )
+            )
+        return out
+
     async def _editable_assessment(self, school_id: UUID, assessment_id: UUID) -> Assessment:
         assessment = await self.get_assessment(school_id, assessment_id)
         if assessment.workflow_state not in EDITABLE_STATES:

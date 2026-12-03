@@ -1208,6 +1208,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/devices/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Device
+         * @description Register a device for offline work (spec §11.1 step 1). The per-device
+         *     key comes back ONCE — this response is its only delivery.
+         */
+        post: operations["register_device_api_v1_sync_devices_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Devices
+         * @description The current user's registered devices (own only).
+         */
+        get: operations["list_devices_api_v1_sync_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/devices/{device_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Device
+         * @description Revoke one of the user's own devices (spec §13.1). The device wipes
+         *     its local data on its next contact.
+         */
+        post: operations["revoke_device_api_v1_sync_devices__device_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Push
+         * @description An ordered op batch (spec §11.3). Each op settles in its own
+         *     savepoint; per-op outcomes are durable and replay on retry.
+         */
+        post: operations["push_api_v1_sync_push_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/bootstrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bootstrap
+         * @description The minimum data for the user's scope (spec §11.1 step 2): assigned
+         *     assessments in editable states, rosters, template definitions, scores.
+         */
+        get: operations["bootstrap_api_v1_sync_bootstrap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/pull": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pull
+         * @description Changed rows within scope since the (updated_at, id) cursor (§11.5).
+         */
+        get: operations["pull_api_v1_sync_pull_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1351,6 +1475,76 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["ScoreRowInput"][];
         };
+        /** BootstrapAssessment */
+        BootstrapAssessment: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /**
+             * Class Id
+             * Format: uuid
+             */
+            class_id: string;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Workflow State */
+            workflow_state: string;
+            /**
+             * Template Version Id
+             * Format: uuid
+             */
+            template_version_id: string;
+            /** Template Definition */
+            template_definition: {
+                [key: string]: unknown;
+            };
+            /** Rows */
+            rows: components["schemas"]["BootstrapRow"][];
+        };
+        /** BootstrapResponse */
+        BootstrapResponse: {
+            /** Device Id */
+            device_id: string | null;
+            /** Assessments */
+            assessments: components["schemas"]["BootstrapAssessment"][];
+        };
+        /** BootstrapRow */
+        BootstrapRow: {
+            /**
+             * Subject Enrolment Id
+             * Format: uuid
+             */
+            subject_enrolment_id: string;
+            /**
+             * Student Id
+             * Format: uuid
+             */
+            student_id: string;
+            /** Student Name */
+            student_name: string;
+            /** Admission No */
+            admission_no: string;
+            /** Scores */
+            scores: {
+                [key: string]: components["schemas"]["BootstrapScore"];
+            };
+        };
+        /** BootstrapScore */
+        BootstrapScore: {
+            /** Component Key */
+            component_key: string;
+            /** Status */
+            status: string;
+            /** Value */
+            value: string | null;
+            /** Version */
+            version: number;
+        };
         /**
          * BoundaryDef
          * @description One grade band. Integer min/max; contiguity across 0..100 is the
@@ -1490,6 +1684,52 @@ export interface components {
              * @default true
              */
             required: boolean;
+        };
+        /** DeviceListItem */
+        DeviceListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string | null;
+            /** Platform */
+            platform: string | null;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+        };
+        /** DeviceRegisterRequest */
+        DeviceRegisterRequest: {
+            /** Label */
+            label?: string | null;
+            /** Platform */
+            platform?: string | null;
+        };
+        /**
+         * DeviceRegisterResponse
+         * @description The per-device key is returned ONCE — the only delivery it gets.
+         */
+        DeviceRegisterResponse: {
+            /**
+             * Device Id
+             * Format: uuid
+             */
+            device_id: string;
+            /** Device Key */
+            device_key: string;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
         };
         /**
          * DocumentListItem
@@ -1924,6 +2164,69 @@ export interface components {
         PromotionRunResponse: {
             /** Outcomes */
             outcomes: components["schemas"]["PromotionRunOutcome"][];
+        };
+        /** PullResponse */
+        PullResponse: {
+            /** Since */
+            since: string;
+            /** Cursor */
+            cursor: string;
+            /** Scores */
+            scores: components["schemas"]["PullScore"][];
+            /** Tombstones */
+            tombstones: components["schemas"]["PullTombstone"][];
+        };
+        /** PullScore */
+        PullScore: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /**
+             * Subject Enrolment Id
+             * Format: uuid
+             */
+            subject_enrolment_id: string;
+            /** Component Key */
+            component_key: string;
+            /** Status */
+            status: string;
+            /** Value */
+            value: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * PullTombstone
+         * @description A removed assignment — the client drops its cached data for it.
+         */
+        PullTombstone: {
+            /**
+             * Teacher Assignment Id
+             * Format: uuid
+             */
+            teacher_assignment_id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Class Id
+             * Format: uuid
+             */
+            class_id: string;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
         };
         /**
          * ReauthRequest
@@ -2482,6 +2785,70 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /**
+         * SyncOpIn
+         * @description One offline operation as the client queued it (§11.2).
+         */
+        SyncOpIn: {
+            /**
+             * Idempotency Key
+             * Format: uuid
+             */
+            idempotency_key: string;
+            /** Op Type */
+            op_type: string;
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /**
+             * Subject Enrolment Id
+             * Format: uuid
+             */
+            subject_enrolment_id: string;
+            /** Component Key */
+            component_key: string;
+            /** Status */
+            status: string;
+            /** Value */
+            value?: string | null;
+            /** Base Version */
+            base_version?: number | null;
+            /** Client Time */
+            client_time?: string | null;
+        };
+        /**
+         * SyncOpResult
+         * @description Per-op outcome — persisted in sync_operations so retries replay it.
+         */
+        SyncOpResult: {
+            /**
+             * Idempotency Key
+             * Format: uuid
+             */
+            idempotency_key: string;
+            /** Status */
+            status: string;
+            /** New Version */
+            new_version?: number | null;
+            /** Server Value */
+            server_value?: string | null;
+            /** Server Version */
+            server_version?: number | null;
+            /** Detail */
+            detail?: string | null;
+        };
+        /** SyncPushRequest */
+        SyncPushRequest: {
+            /** Ops */
+            ops: components["schemas"]["SyncOpIn"][];
+        };
+        /** SyncPushResponse */
+        SyncPushResponse: {
+            /** Results */
+            results: components["schemas"]["SyncOpResult"][];
         };
         /** TeacherAssignmentCreate */
         TeacherAssignmentCreate: {
@@ -5136,6 +5503,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DownloadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_device_api_v1_sync_devices_register_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceRegisterRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRegisterResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_api_v1_sync_devices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceListItem"][];
+                };
+            };
+        };
+    };
+    revoke_device_api_v1_sync_devices__device_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    push_api_v1_sync_push_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-device-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncPushRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncPushResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bootstrap_api_v1_sync_bootstrap_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-device-id"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BootstrapResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pull_api_v1_sync_pull_get: {
+        parameters: {
+            query?: {
+                since?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PullResponse"];
                 };
             };
             /** @description Validation Error */

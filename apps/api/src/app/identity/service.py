@@ -14,6 +14,7 @@ Rules (spec §7.1):
   - MFA: TOTP, mandatory for Super Admin and privileged roles.
 """
 
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -22,7 +23,7 @@ from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.schemas import EffectivePermission, UserProfileResponse
-from app.identity.models import Session, User
+from app.identity.models import Device, Session, User
 from app.identity.repository import IdentityRepository
 from app.identity.schemas import LoginResponse, MfaSetupResponse, RefreshResponse
 from app.identity.tokens import create_access_token, generate_refresh_token, hash_refresh_token
@@ -384,3 +385,59 @@ class IdentityService:
             reauth_mfa=user.mfa_enabled,  # TOTP verified above iff mfa_enabled
         )
         return token, ttl
+
+    # ---- devices (Phase 7, spec §11.1) ---------------------------------------
+
+    async def register_sync_device(
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        label: str | None,
+        platform: str | None,
+    ) -> tuple[Device, str]:
+        """A DELIBERATE sync device (distinct from login-session devices):
+        registered by the user for offline work, with a per-device key
+        returned ONCE in this response — the only delivery it ever gets."""
+        device_key = secrets.token_bytes(32)
+        device = Device(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            school_id=school_id,
+            label=label,
+            platform=platform,
+            device_key=device_key,
+        )
+        await self._repo.create_device(device)
+        return device, device_key.hex()
+
+    async def get_active_device(
+        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+    ) -> Device | None:
+        """The §11.3 step-2 check: the device must exist, belong to the
+        user, and not be revoked."""
+        device = await self._repo.get_device_by_id(device_id)
+        if (
+            device is None
+            or device.user_id != user_id
+            or device.school_id != school_id
+            or device.revoked_at is not None
+        ):
+            return None
+        await self._repo.touch_device(device)
+        return device
+
+    async def list_devices(self, *, user_id: uuid.UUID, school_id: uuid.UUID) -> list[Device]:
+        return await self._repo.list_devices(user_id=user_id, school_id=school_id)
+
+    async def revoke_device(
+        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+    ) -> bool:
+        """Revoke a device (spec §13.1 — revoke a compromised device). The
+        device's local data is wiped by the CLIENT on its next contact."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id or device.user_id != user_id:
+            return False
+        if device.revoked_at is None:
+            await self._repo.revoke_device(device.id)
+        return True

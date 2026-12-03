@@ -4,6 +4,7 @@ import { useAuth } from "./auth/AuthContext";
 import { AcademicPage } from "./pages/AcademicPage";
 import { AssessmentsPage } from "./pages/AssessmentsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { ScoreSheetPage } from "./pages/ScoreSheetPage";
@@ -39,6 +40,7 @@ export function AppRoutes() {
           <Route path="assessments/:assessmentId/sheet" element={<ScoreSheetPage />} />
           <Route path="users" element={<UsersPage />} />
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="devices" element={<DevicesPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

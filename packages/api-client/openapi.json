@@ -3355,6 +3355,278 @@
           }
         }
       }
+    },
+    "/api/v1/sync/devices/register": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Register Device",
+        "description": "Register a device for offline work (spec \u00a711.1 step 1). The per-device\nkey comes back ONCE \u2014 this response is its only delivery.",
+        "operationId": "register_device_api_v1_sync_devices_register_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRegisterResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/devices": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "List Devices",
+        "description": "The current user's registered devices (own only).",
+        "operationId": "list_devices_api_v1_sync_devices_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceListItem"
+                  },
+                  "type": "array",
+                  "title": "Response List Devices Api V1 Sync Devices Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/devices/{device_id}/revoke": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Revoke Device",
+        "description": "Revoke one of the user's own devices (spec \u00a713.1). The device wipes\nits local data on its next contact.",
+        "operationId": "revoke_device_api_v1_sync_devices__device_id__revoke_post",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Device Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Revoke Device Api V1 Sync Devices  Device Id  Revoke Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/push": {
+      "post": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Push",
+        "description": "An ordered op batch (spec \u00a711.3). Each op settles in its own\nsavepoint; per-op outcomes are durable and replay on retry.",
+        "operationId": "push_api_v1_sync_push_post",
+        "parameters": [
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncPushRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncPushResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/bootstrap": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Bootstrap",
+        "description": "The minimum data for the user's scope (spec \u00a711.1 step 2): assigned\nassessments in editable states, rosters, template definitions, scores.",
+        "operationId": "bootstrap_api_v1_sync_bootstrap_get",
+        "parameters": [
+          {
+            "name": "x-device-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Device-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync/pull": {
+      "get": {
+        "tags": [
+          "sync"
+        ],
+        "summary": "Pull",
+        "description": "Changed rows within scope since the (updated_at, id) cursor (\u00a711.5).",
+        "operationId": "pull_api_v1_sync_pull_get",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PullResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3653,6 +3925,159 @@
         ],
         "title": "BatchScoreUpsert"
       },
+      "BootstrapAssessment": {
+        "properties": {
+          "assessment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assessment Id"
+          },
+          "class_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Class Id"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          },
+          "workflow_state": {
+            "type": "string",
+            "title": "Workflow State"
+          },
+          "template_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Template Version Id"
+          },
+          "template_definition": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Template Definition"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assessment_id",
+          "class_id",
+          "subject_id",
+          "workflow_state",
+          "template_version_id",
+          "template_definition",
+          "rows"
+        ],
+        "title": "BootstrapAssessment"
+      },
+      "BootstrapResponse": {
+        "properties": {
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Id"
+          },
+          "assessments": {
+            "items": {
+              "$ref": "#/components/schemas/BootstrapAssessment"
+            },
+            "type": "array",
+            "title": "Assessments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "assessments"
+        ],
+        "title": "BootstrapResponse"
+      },
+      "BootstrapRow": {
+        "properties": {
+          "subject_enrolment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Enrolment Id"
+          },
+          "student_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Student Id"
+          },
+          "student_name": {
+            "type": "string",
+            "title": "Student Name"
+          },
+          "admission_no": {
+            "type": "string",
+            "title": "Admission No"
+          },
+          "scores": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BootstrapScore"
+            },
+            "type": "object",
+            "title": "Scores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject_enrolment_id",
+          "student_id",
+          "student_name",
+          "admission_no",
+          "scores"
+        ],
+        "title": "BootstrapRow"
+      },
+      "BootstrapScore": {
+        "properties": {
+          "component_key": {
+            "type": "string",
+            "title": "Component Key"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component_key",
+          "status",
+          "value",
+          "version"
+        ],
+        "title": "BootstrapScore"
+      },
       "BoundaryDef": {
         "properties": {
           "grade": {
@@ -3930,6 +4355,132 @@
         ],
         "title": "ComponentDef",
         "description": "One score component inside a template version definition (spec \u00a76.4)."
+      },
+      "DeviceListItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Registered At"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "platform",
+          "registered_at",
+          "last_seen_at",
+          "revoked_at"
+        ],
+        "title": "DeviceListItem"
+      },
+      "DeviceRegisterRequest": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          }
+        },
+        "type": "object",
+        "title": "DeviceRegisterRequest"
+      },
+      "DeviceRegisterResponse": {
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Device Id"
+          },
+          "device_key": {
+            "type": "string",
+            "title": "Device Key"
+          },
+          "registered_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Registered At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "device_id",
+          "device_key",
+          "registered_at"
+        ],
+        "title": "DeviceRegisterResponse",
+        "description": "The per-device key is returned ONCE \u2014 the only delivery it gets."
       },
       "DocumentListItem": {
         "properties": {
@@ -4999,6 +5550,126 @@
           "outcomes"
         ],
         "title": "PromotionRunResponse"
+      },
+      "PullResponse": {
+        "properties": {
+          "since": {
+            "type": "string",
+            "title": "Since"
+          },
+          "cursor": {
+            "type": "string",
+            "title": "Cursor"
+          },
+          "scores": {
+            "items": {
+              "$ref": "#/components/schemas/PullScore"
+            },
+            "type": "array",
+            "title": "Scores"
+          },
+          "tombstones": {
+            "items": {
+              "$ref": "#/components/schemas/PullTombstone"
+            },
+            "type": "array",
+            "title": "Tombstones"
+          }
+        },
+        "type": "object",
+        "required": [
+          "since",
+          "cursor",
+          "scores",
+          "tombstones"
+        ],
+        "title": "PullResponse"
+      },
+      "PullScore": {
+        "properties": {
+          "assessment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assessment Id"
+          },
+          "subject_enrolment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Enrolment Id"
+          },
+          "component_key": {
+            "type": "string",
+            "title": "Component Key"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "assessment_id",
+          "subject_enrolment_id",
+          "component_key",
+          "status",
+          "value",
+          "version",
+          "updated_at"
+        ],
+        "title": "PullScore"
+      },
+      "PullTombstone": {
+        "properties": {
+          "teacher_assignment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Teacher Assignment Id"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "class_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Class Id"
+          },
+          "subject_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "teacher_assignment_id",
+          "session_id",
+          "class_id",
+          "subject_id"
+        ],
+        "title": "PullTombstone",
+        "description": "A removed assignment \u2014 the client drops its cached data for it."
       },
       "ReauthRequest": {
         "properties": {
@@ -6329,6 +7000,185 @@
           "created_at"
         ],
         "title": "SubjectResponse"
+      },
+      "SyncOpIn": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Idempotency Key"
+          },
+          "op_type": {
+            "type": "string",
+            "maxLength": 50,
+            "pattern": "^[a-z_.]+$",
+            "title": "Op Type"
+          },
+          "assessment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Assessment Id"
+          },
+          "subject_enrolment_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Enrolment Id"
+          },
+          "component_key": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Component Key"
+          },
+          "status": {
+            "type": "string",
+            "pattern": "^(entered|missing|absent|exempt)$",
+            "title": "Status"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "base_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version"
+          },
+          "client_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "op_type",
+          "assessment_id",
+          "subject_enrolment_id",
+          "component_key",
+          "status"
+        ],
+        "title": "SyncOpIn",
+        "description": "One offline operation as the client queued it (\u00a711.2)."
+      },
+      "SyncOpResult": {
+        "properties": {
+          "idempotency_key": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Idempotency Key"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "new_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Version"
+          },
+          "server_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Value"
+          },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Version"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "idempotency_key",
+          "status"
+        ],
+        "title": "SyncOpResult",
+        "description": "Per-op outcome \u2014 persisted in sync_operations so retries replay it."
+      },
+      "SyncPushRequest": {
+        "properties": {
+          "ops": {
+            "items": {
+              "$ref": "#/components/schemas/SyncOpIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Ops"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ops"
+        ],
+        "title": "SyncPushRequest"
+      },
+      "SyncPushResponse": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SyncOpResult"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "SyncPushResponse"
       },
       "TeacherAssignmentCreate": {
         "properties": {
