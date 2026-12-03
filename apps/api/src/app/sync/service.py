@@ -140,6 +140,7 @@ class SyncService:
                     actor,
                     scope="assigned",
                     source="desktop_sync",
+                    reason=op.reason,
                 )
         except ProblemError as exc:
             if exc.code == VERSION_CONFLICT:

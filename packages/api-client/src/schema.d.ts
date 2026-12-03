@@ -2818,6 +2818,8 @@ export interface components {
             base_version?: number | null;
             /** Client Time */
             client_time?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * SyncOpResult
