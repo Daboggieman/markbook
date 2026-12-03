@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import (
@@ -336,7 +336,17 @@ class DocumentService:
 
         `key_template` carries a `{version}` placeholder — every version is a
         distinct object, and a superseded object is never overwritten.
+
+        Concurrency: two document jobs for the same stream (publish's and
+        correct's, back to back) race under READ COMMITTED — each reads
+        latest=v0, both mint v1, the second commit dies on the version
+        unique constraint. An advisory transaction lock serializes version
+        assignment per stream; it releases with this transaction's commit.
         """
+        await self._s.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:stream))"),
+            {"stream": f"{school_id}:{kind}:{enrolment_id}:{assessment_id}"},
+        )
         latest = await self._latest_document(school_id, kind, assessment_id, enrolment_id)
         checksum = checksum_of(pdf)
         if latest is not None and latest.checksum == checksum and not force_new:

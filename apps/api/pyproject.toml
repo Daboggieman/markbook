@@ -36,6 +36,13 @@ dev = [
     "import-linter>=2.1",
     "types-passlib",
 ]
+# The worker's lazy-imported runtime deps (ADR 005): PDF rendering and the
+# S3 storage client. The compose worker image installs `.[worker]`; without
+# them every documents.* job dies at the render/storage step.
+worker = [
+    "weasyprint>=63",
+    "boto3>=1.35",
+]
 
 [build-system]
 requires = ["hatchling"]
