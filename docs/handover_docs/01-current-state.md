@@ -1,10 +1,10 @@
-# Current state — 2026-11-18
+# Current state — 2026-12-02
 
 > **Working branch: `markbook_phase_6`** (cut from the Phase 5 tip, 2026-11-16, at Phase 6
 > start). Phase 5 lives on `markbook_phase_5`; Phase 4 on `markbook_phase_4`; Phase 3 on
 > `markbook_phase_3`; Phase 2 on `markbook_phase_2`; Phase 1 on `markbook_phase_1`;
 > Phase 0 on `markbook_phase_0` / `master` (PR #1).
-> In progress: Phase 6 — web client.
+> In progress: Phase 6 — web client (exit walk green; ready to close).
 
 ## Phase board
 
@@ -16,7 +16,7 @@
 | 3 — Assessment templates and score entry | ✅ **COMPLETE** | 2026-11-06 | All exit criteria verified live: full suite **125 passed** (incl. 42 testcontainer tests), ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 4 — Calculation engine and processing | ✅ **COMPLETE** | 2026-11-11 | All exit criteria verified live: full suite **193 passed** (incl. 77 testcontainer-gated tests), coverage on `app.grading` **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 5 — Workflow, locking, publication, documents | ✅ **COMPLETE** | 2026-11-13 | All exit criteria verified live: full suite **243 passed** (exit 0), coverage grading **96%** / access **99%** / workflow **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
-| 6 — Web client | 🚧 **In progress** | started 2026-11-16 | Scaffold + generated API client + auth flow + shell landed (`ad803a7`…`0f08060`); admin screens built (users/roles incl. the new access router, academic, students, assessments); **score sheet landed 2026-11-22** (keyboard grid, m/a/e statuses, conflict dialog, 7 component tests); **review/approval + reports landed 2026-11-22** (`WorkflowBar` — §10 actions per state+grants, reason prompts, step-up dialog with MFA reveal; `ReportsPage` + the new `GET /documents/assessment/{id}` list endpoint, 29 component tests, API+web both green); **Playwright E2E scaffolded 2026-11-22** (`e2e/workflow.spec.ts` — the §16 walk, TS TOTP helper, API-driven seeding; needs the dev stack running + browsers installed to execute) |
+| 6 — Web client | ✅ **COMPLETE** | 2026-12-02 | All exit criteria verified live: **Playwright E2E 4/4** (the full §16 walk over the real app+API+worker: grid entry→submit, review→approve→lock with step-up, publish with re-auth+MFA TOTP, correction→v2 documents) + component tests **33/33** + API suite **247 passed** + build green — see [`09-phase-acceptance.md`](09-phase-acceptance.md). The walk surfaced and fixed **8 real bugs** (refresh-token delivery+rotation race, MFA enrolment persistence, logout permission gate, 401-interceptor vs step-up, worker model registry, missing worker extra, **missing outbox dispatcher**, document version race) + MinIO undistributable → dev FS storage |
 | 7 — Desktop client and sync | not started | — | |
 | 8 — Hardening and pilot | not started | — | |
 

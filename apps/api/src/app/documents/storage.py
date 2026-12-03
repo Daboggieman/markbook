@@ -10,6 +10,7 @@ Tests inject a fake implementing the same protocol; no test ever needs S3.
 """
 
 import hashlib
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -78,8 +79,35 @@ class S3Storage:
         )
 
 
+class LocalStorage:
+    """Filesystem backend for dev environments — MinIO's distribution was
+    archived in 2025 (Docker Hub, quay and dl.min.io all gone), so local
+    stacks set MARKBOOK_STORAGE_BACKEND=fs and store under `storage_dir`.
+
+    put() writes the immutable key layout verbatim (§10's distinct-object
+    rule holds on disk). presigned_get() returns the file PATH — there is
+    no HTTP serving in dev; the Download button's link is only meaningful
+    against an S3 backend. Prod/dev parity lives in the protocol, not here.
+    """
+
+    def __init__(self) -> None:
+        self._dir = Path(get_settings().storage_dir)
+        self._dir.mkdir(parents=True, exist_ok=True)
+
+    def put(self, key: str, data: bytes) -> str:
+        path = self._dir / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return checksum_of(data)
+
+    def presigned_get(self, key: str, expires_in: int) -> str:
+        return str(self._dir / key)
+
+
 def get_storage() -> StorageClient:
     """The process storage client. Swappable in tests via monkeypatch."""
+    if get_settings().storage_backend == "fs":
+        return LocalStorage()
     return S3Storage()
 
 

@@ -47,3 +47,42 @@ async def enqueue_outbox_event(
             created_at=datetime.now(UTC),
         )
     )
+
+
+async def dispatch_outbox_batch(
+    session: Any,
+    relay: Any,  # Callable[[str, dict], Awaitable[None]]
+    *,
+    batch_size: int = 50,
+) -> int:
+    """One dispatcher pass: claim un-dispatched events with FOR UPDATE SKIP
+    LOCKED, hand each to the `relay` (which forwards onward — arq for job
+    topics), mark dispatched, commit.
+
+    Relay must be idempotent: a crash between relay and mark re-delivers on
+    the next pass (the transition document job's settle guard makes re-runs
+    no-ops, so this is safe). Returns the batch size.
+    """
+    rows = (
+        await session.execute(
+            text(
+                """
+                SELECT id, school_id, topic, payload FROM outbox_events
+                WHERE dispatched_at IS NULL
+                ORDER BY created_at
+                FOR UPDATE SKIP LOCKED LIMIT :limit
+                """
+            ),
+            {"limit": batch_size},
+        )
+    ).all()
+    if not rows:
+        return 0
+    for event_id, _school_id, topic, payload in rows:
+        await relay(topic, payload if isinstance(payload, dict) else json.loads(payload))
+        await session.execute(
+            text("UPDATE outbox_events SET dispatched_at = now() WHERE id = :i"),
+            {"i": event_id},
+        )
+    await session.commit()
+    return len(rows)

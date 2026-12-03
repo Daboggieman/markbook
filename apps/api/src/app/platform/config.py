@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     s3_bucket: str = "markbook-dev"
     s3_access_key: str = ""
     s3_secret_key: str = ""
+    # "s3" (default, prod posture) or "fs" — dev stacks whose MinIO
+    # distribution is unreachable (archived 2025) write PDFs to storage_dir.
+    storage_backend: str = "s3"
+    storage_dir: str = "./data/storage"
 
     # Auth (used from Phase 1; declared here so config is complete)
     jwt_secret: str = "dev-only-change-me"  # noqa: S105 - dev default; env wins in prod
