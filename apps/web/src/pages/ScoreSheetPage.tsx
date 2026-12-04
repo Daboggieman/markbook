@@ -1,6 +1,6 @@
 /**
  * The score sheet — the keyboard-first grid teachers live in (spec §6.4,
- * Phase 6's flagship screen).
+ * Phase 6's flagship screen; Phase 7 adds the offline branch).
  *
  * Keyboard model (gradebook conventions):
  *   - typing digits  → status "entered" with that value
@@ -12,6 +12,10 @@
  * the PUT is one atomic batch. A 409 VERSION_CONFLICT opens the conflict
  * dialog — the sheet is reloaded rather than force-overwritten (Phase 3
  * contract; the API is the referee, the UI never guesses).
+ *
+ * Offline (desktop only, §11): the sheet reads the local store's cache and
+ * saves become §11.2 ops in the queue — workflow transitions are online-only
+ * and disabled. syncNow() on reconnect settles the queue.
  *
  * Client-side validation (over-max highlight) is a HINT only — the API
  * re-validates authoritatively (rules-package rule: UI never gates).
@@ -26,6 +30,8 @@ import { hasPermission, useAuth } from "../auth/AuthContext";
 import { ErrorBanner, Loading, Panel } from "../components/ui";
 import { WorkflowBar } from "../components/WorkflowBar";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+import { useSync } from "../sync/SyncContext";
+import type { ScoreStatus as EditStatus } from "../sync/types";
 
 type Sheet = components["schemas"]["ScoreSheetResponse"];
 type Row = components["schemas"]["SheetRow"];
@@ -54,6 +60,51 @@ interface CellEdit {
 
 const cellKey = (seId: string, component: string): string => `${seId}|${component}`;
 
+/** The cached bootstrap assessment → the sheet's shape (Phase 7's offline
+ * read path). The cache's score cells carry no id — the edit path never
+ * uses it, so a placeholder keeps the shape identical. */
+interface CachedAssessmentShape {
+  assessment_id: string;
+  workflow_state: string;
+  template_definition: { components: { key: string; label: string; max_score: string }[] };
+  rows: {
+    subject_enrolment_id: string;
+    student_id: string;
+    student_name: string;
+    admission_no: string;
+    scores: Record<string, { status: string; value: string | null; version: number }>;
+  }[];
+}
+
+function cachedToSheet(cached: CachedAssessmentShape): Sheet {
+  return {
+    assessment_id: cached.assessment_id,
+    workflow_state: cached.workflow_state,
+    components: cached.template_definition.components.map((c) => ({
+      key: c.key,
+      label: c.label,
+      max_score: c.max_score,
+    })) as Sheet["components"],
+    rows: cached.rows.map((r) => ({
+      subject_enrolment_id: r.subject_enrolment_id,
+      student_id: r.student_id,
+      student_name: r.student_name,
+      admission_no: r.admission_no,
+      scores: Object.fromEntries(
+        Object.entries(r.scores).map(([key, cell]) => [
+          key,
+          {
+            id: "",
+            status: cell.status,
+            value: cell.value === null ? null : Number(cell.value),
+            version: cell.version,
+          },
+        ]),
+      ),
+    })) as Sheet["rows"],
+  };
+}
+
 function fromCell(cell: Cell | undefined): CellEdit {
   if (!cell) return { status: "entered", raw: "", baseVersion: null };
   if (cell.status === "entered") {
@@ -75,14 +126,25 @@ export function ScoreSheetPage() {
   const { profile } = useAuth();
   const canEnter = hasPermission(profile, "scores.enter");
   const { assessmentId = "" } = useParams();
-  const sheetQ = useApiQuery(
-    () => unwrap(api.GET("/api/v1/assessments/{assessment_id}/sheet", { params: { path: { assessment_id: assessmentId } } })),
-    [assessmentId],
-  );
+  const sync = useSync();
+  // Offline desktop: the sheet reads the LOCAL cache and saves to the OP
+  // QUEUE — the API is unreachable (§11: offline is score entry only).
+  const offline = sync.engine !== null && !sync.online;
+  const sheetQ = useApiQuery(async () => {
+    if (offline) {
+      const cached = (await sync.engine!.cachedAssessments()).find(
+        (a) => a.assessment_id === assessmentId,
+      );
+      if (!cached) return null; // outside the cached scope
+      return cachedToSheet(cached);
+    }
+    return unwrap(api.GET("/api/v1/assessments/{assessment_id}/sheet", { params: { path: { assessment_id: assessmentId } } }));
+  }, [assessmentId, offline, sync.version]);
 
   const sheet: Sheet | null = sheetQ.data;
   const [edits, setEdits] = useState<Record<string, CellEdit>>({});
   const [saving, setSaving] = useState(false);
+  const [queued, setQueued] = useState(0); // offline: ops awaiting syncNow
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const cellRefs = useRef(new Map<string, HTMLInputElement>());
@@ -152,6 +214,22 @@ export function ScoreSheetPage() {
 
   async function save() {
     if (!sheet || changedRows.length === 0) return;
+    if (offline) {
+      // §11.2: each edit becomes an op in the local queue; same-cell edits
+      // collapse on insert. syncNow() (on reconnect) settles the queue.
+      for (const row of changedRows) {
+        await sync.engine!.queueEdit({
+          assessmentId: sheet.assessment_id,
+          subjectEnrolmentId: row.subject_enrolment_id,
+          componentKey: row.component_key,
+          status: row.status as EditStatus,
+          value: row.value === null ? null : String(row.value),
+          baseVersion: row.base_version ?? null,
+        });
+      }
+      setQueued((n) => n + changedRows.length);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     setConflict(false);
@@ -270,8 +348,17 @@ export function ScoreSheetPage() {
         {editable && (
           <div className="inline-form">
             <button type="button" onClick={save} disabled={saving || overMax || changedRows.length === 0}>
-              {saving ? "Saving…" : `Save ${changedRows.length} change${changedRows.length === 1 ? "" : "s"}`}
+              {offline
+                ? `Queue ${changedRows.length} change${changedRows.length === 1 ? "" : "s"}`
+                : saving
+                  ? "Saving…"
+                  : `Save ${changedRows.length} change${changedRows.length === 1 ? "" : "s"}`}
             </button>
+            {offline && queued > 0 && (
+              <p role="status">
+                Offline — {queued} change{queued === 1 ? "" : "s"} queued; they sync when you reconnect.
+              </p>
+            )}
             {overMax && <ErrorBanner message="A value exceeds its component maximum — fix the highlighted cells." />}
             {saveError && <ErrorBanner message={saveError} />}
           </div>
@@ -280,7 +367,7 @@ export function ScoreSheetPage() {
           <p className="hint">Scores are frozen in the {sheet.workflow_state} state.</p>
         )}
       </Panel>
-      <WorkflowBar sheet={sheet} onChanged={sheetQ.reload} />
+      <WorkflowBar sheet={sheet} onChanged={sheetQ.reload} disabled={offline} />
     </section>
   );
 }

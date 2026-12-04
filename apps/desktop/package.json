@@ -1,0 +1,21 @@
+{
+  "name": "@markbook/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run dev -w @markbook/web",
+    "build": "npm run build -w @markbook/web",
+    "test": "npm run test -w @markbook/web",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@markbook/api-client": "*",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-sql": "^2.7.0",
+    "openapi-fetch": "^0.14.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}
