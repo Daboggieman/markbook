@@ -3,6 +3,7 @@
   "private": true,
   "workspaces": [
     "apps/web",
+    "apps/desktop",
     "packages/*"
   ],
   "scripts": {
@@ -10,5 +11,8 @@
     "web:build": "npm run build -w @markbook/web",
     "web:test": "npm run test -w @markbook/web",
     "client:generate": "npm run generate -w @markbook/api-client"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

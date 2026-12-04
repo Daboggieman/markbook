@@ -63,6 +63,11 @@ export class SyncEngine {
     await this.store.saveBootstrap(deviceId, assessments);
   }
 
+  /** The cached scope, for the offline sheet's read path (§11.1 step 2). */
+  async cachedAssessments(): Promise<CachedAssessment[]> {
+    return this.store.getAssessments();
+  }
+
   /** Mint the §11.2 op for one score edit and queue it (collapse applies). */
   async queueEdit(edit: ScoreEdit): Promise<SyncOp> {
     const op: SyncOp = {

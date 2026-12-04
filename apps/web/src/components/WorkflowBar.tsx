@@ -32,9 +32,13 @@ function holdsGrant(profile: Profile | null, spec: TransitionSpec): boolean {
 export function WorkflowBar({
   sheet,
   onChanged,
+  disabled = false,
 }: {
   sheet: Sheet;
   onChanged: () => void;
+  /** Offline desktop: every transition is online-only (§11) — gates the UI;
+   * the API re-checks regardless (it is the referee). */
+  disabled?: boolean;
 }) {
   const { profile } = useAuth();
   const [active, setActive] = useState<TransitionSpec | null>(null);
@@ -65,6 +69,9 @@ export function WorkflowBar({
 
   return (
     <div className="workflow-bar" role="region" aria-label="Workflow actions">
+      {disabled && (
+        <p className="hint">Offline — syncing and workflow actions need a connection.</p>
+      )}
       {error && <ErrorBanner message={error} />}
       {available.map((spec) =>
         active?.action === spec.action ? (
@@ -89,7 +96,8 @@ export function WorkflowBar({
           <button
             key={spec.action}
             type="button"
-            disabled={busy}
+            disabled={busy || disabled}
+            title={disabled ? "Offline — available when you reconnect" : undefined}
             onClick={() => {
               // reason-none, no step-up → fire on click; anything that
               // needs input goes through the inline form first
