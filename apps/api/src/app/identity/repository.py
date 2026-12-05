@@ -76,8 +76,16 @@ class IdentityRepository:
         return session
 
     async def get_session_by_refresh_hash(self, refresh_token_hash: bytes) -> Session | None:
+        # FOR UPDATE serialises concurrent refreshes: two requests racing on
+        # the SAME (still-valid) token would otherwise both read the original
+        # hash, both rotate, and both return 200 — the client then stores one
+        # token while the row holds the other, and the next refresh reads as
+        # reuse and revokes the family. Locked: the second waiter sees the
+        # rotated hash and is correctly refused.
         result = await self._s.execute(
-            select(Session).where(Session.refresh_token_hash == refresh_token_hash)
+            select(Session)
+            .where(Session.refresh_token_hash == refresh_token_hash)
+            .with_for_update()
         )
         return result.scalar_one_or_none()
 
@@ -121,3 +129,17 @@ class IdentityRepository:
         await self._s.execute(
             update(Device).where(Device.id == device_id).values(revoked_at=datetime.now(UTC))
         )
+
+    async def touch_device(self, device: Device) -> None:
+        from datetime import UTC, datetime
+
+        device.last_seen_at = datetime.now(UTC)
+        await self._s.flush()
+
+    async def list_devices(self, *, user_id: UUID, school_id: UUID) -> list[Device]:
+        result = await self._s.execute(
+            select(Device)
+            .where(Device.user_id == user_id, Device.school_id == school_id)
+            .order_by(Device.registered_at)
+        )
+        return list(result.scalars().all())

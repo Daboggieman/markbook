@@ -217,10 +217,34 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Illegal transitions | — | — |
-| Edit lock after submit | — | — |
-| Document immutability | — | — |
-| Audit trail completeness | — | — |
+| Illegal transitions | ✅ 2026-11-13 | `pytest tests/workflow/test_workflow_api.py` → 27 passed. `TestIllegalTransitions`: draft/submitted/approved/locked/published each reject every out-of-table action with 409 INVALID_STATE_TRANSITION (lock/publish probes carry step-up tokens so the reauth gate doesn't mask the state check); the §10 walk in `TestLifecycle` lands all 8 legal edges including the return → resubmit cycle; unknown assessment → 404 |
+| Edit lock after submit | ✅ 2026-11-13 | `TestGuards::test_scores_frozen_after_submit_editable_after_return` — PUT scores while submitted → 409; after return the same cell edits with its current version as `base_version` (Phase 3 optimistic concurrency) and the re-read sheet shows the new value |
+| Document immutability | ✅ 2026-11-13 | `TestDocuments` — worker writes 3 immutable v1 rows; identical re-run generates 0, skips 3 (checksum match); a correction INSERTs v2 with `supersedes_id` → the matching v1 and `correction_reason` stamped, v1 rows byte-identical afterwards (identical checksums prove `force_new`, not the checksum, forced the new version); transcripts 422 before publish, 202 after |
+| Audit trail completeness | ✅ 2026-11-13 | `TestLifecycle` — the draft→published walk asserts 5 approval-record pairs plus audit actions {workflow.submit, workflow.start_review, workflow.approve, workflow.lock, workflow.publish, documents.generation_requested} and both outbox topics in the same transition transaction; transcript download adds `documents.downloaded` |
+| Coverage (strategy gate — not a phase exit criterion) | ✅ 2026-11-13 | `pytest tests --cov=app.grading --cov=app.access --cov=app.workflow` → grading **96%**, access **99%**, workflow **96%**, total **97%** against the 90% minimum on all three (05-testing-strategy.md) |
+
+#### Phase 5 notes and deviations (2026-11-13)
+
+- **Phase 1 model/migration drift found by the coverage gate (2 bugs fixed).** The
+  90% gate forced the first real exercise of the Phase 1 role-management seam, which
+  no API ever called: `UserRole` was missing `school_id` (NOT NULL in migration
+  0002 — every ORM insert would have violated it), and `RolePermission.scope_type`
+  was mapped `String(20)` against the `scopetype` enum (Postgres refuses the VARCHAR
+  parameter; the house `SAEnum` pattern from `identity/models.py` now applied). Both
+  invisible until then because all seed paths use raw SQL.
+- **Dependency resolution order on lock/publish**: `require(...)` resolves before
+  `require_reauth()` (signature order), so a plain token pays a grants DB load before
+  the 401 REAUTH_REQUIRED. Reauth-minted tokens carry `reauth_at` (+`reauth_mfa` only
+  when TOTP verified); the expired-window refusal is tested with a stale-claim token.
+- **Reauth has deliberately no lockout/throttling** (contrast login): it sits behind
+  an already-valid session. Flagged for the Phase 8 hardening review.
+- **Corrections bypass checksum dedup by design** (`force_new`): identical content
+  still versions, because the correction reason is the record.
+- **Test-runtime note**: with Redis absent, `enqueue_job` fails open (returns False)
+  but arq's `create_pool` retries make each 202 call ~13s; the suites set
+  `MARKBOOK_REDIS_URL` to a refused port to fail fast instead.
+- `.env.example` host ports corrected to match `infra/compose.dev.yml` (5433/6380) —
+  the previous values described a stack nobody runs.
 
 ---
 
@@ -232,9 +256,24 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Teacher E2E | — | — |
-| Admin E2E | — | — |
-| Backend enforcement proven | — | — |
+| Teacher E2E | ✅ 2026-12-02 | `npx playwright test` in apps/web → **4 passed**. Test 1 walks the real app: UI login → score sheet grid (fill replaces, Enter walks to the next student — `toBeFocused` asserts the keyboard model) → batch save (one PUT) → Submit for review → the reloaded sheet's badge reads `submitted` |
+| Admin E2E | ✅ 2026-12-02 | Same run, tests 2–3: reviewer starts review; admin approves; **lock demands step-up** — password, then (because the seed enrolled MFA) the authenticator field reveals on the API's 401 MFA_REQUIRED and the TOTP completes it; **publish demands re-auth + MFA** the same way; test 4: correction after publish with a reason → the Reports screen shows superseding **v2** rows (polled: the document job mints asynchronously) |
+| Backend enforcement proven | ✅ 2026-12-02 | The UI only *mirrors* grants: `WorkflowBar` filters transitions by `effective_permissions` (scope-aware) and `ScoreSheetPage` disables cells outside editable states — but the enforcement is proven independently by the API suite (247 passed in 115s): every guard, scope check, and illegal-transition rejection is an API test. Component tests 33/33 (`npm run test`); production build green (`npm run build`) |
+
+#### Phase 6 notes and deviations (2026-12-02)
+
+- **Real bugs the E2E exposed and fixed** (each found by the walk over the real stack, not unit tests):
+  - **Refresh response never delivered the rotated token** (Phase 1): rotation replaced the stored hash but `RefreshResponse` carried only the access token — every client could refresh exactly once, then reuse detection revoked the family on the next page load (the SPA bounced to /login). Response now carries `refresh_token`; the client persists it.
+  - **Refresh rotation race**: two concurrent refreshes (React StrictMode double-mounts the boot effect) both verified against the original hash and both succeeded — the client stored one token while the row held the other. `get_session_by_refresh_hash` now takes `FOR UPDATE`; the second waiter sees the rotated hash and is correctly refused. Client-side, `refreshAccessToken` is single-flight across all callers.
+  - **MFA enrolment never persisted** (Phase 1): `verify_mfa` only checked the code and the route never committed — `mfa_enabled` never flipped, so publish's MFA gate could never open via the real API. First successful verify now flips the flag and the route commits.
+  - **Logout demanded a permission**: `require("sessions.manage")` 403'd every ordinary user's Sign out. Now `authenticated()` (self-service, spec §7.1).
+  - **The 401 interceptor destroyed the reauth flow**: a reauth POST's *deliberate* 401 MFA_REQUIRED triggered the refresh-retry, whose Request rebuild threw "body is disturbed" (the first attempt consumed the clone), the exception escaped before the form could reveal the TOTP field. Fix: clone per attempt + never auto-refresh on `/auth/*` 401s.
+  - **Worker never bootable against real models**: the first live boot crashed (`NoReferencedTableError` — job modules import without the model registry). `worker.py` now imports every module's models before the job functions. Relatedly, **WeasyPrint + boto3 were in no dependency set at all** (lazy imports, no extra) — a new `worker` extra (`.[worker]` in `infra/worker.Dockerfile`, with the pango/cairo system libs) is the first time the worker image can actually render PDFs.
+  - **The outbox dispatcher never existed** (Phase 2's D5): `enqueue_outbox_event` wrote events, the docstring promised a SKIP LOCKED relay, nothing implemented it — so publish/correct created their durable `jobs` rows but nothing ever bridged them to arq, and documents stranded queued forever. `dispatch_outbox_batch` + the worker's `_dispatch_outbox_forever` now relay `results.published` → the arq enqueue (idempotent: the job's settle guard makes re-delivery a no-op).
+  - **Document version race**: publish's and correct's document jobs ran back-to-back on the same stream; under READ COMMITTED both read latest=v0 and minted v1, the second commit died on `uq_published_documents_version`. `_version_and_store` takes a `pg_advisory_xact_lock` on the stream key.
+  - **MinIO is undistributable (2025)**: Docker Hub images yanked, quay refuses pulls, dl.min.io returns "410 Gone". Dev uses a new filesystem storage backend (`MARKBOOK_STORAGE_BACKEND=fs`) writing the same immutable key layout; S3 stays the default for prod.
+- **E2E mechanics worth keeping**: `loginToken` signs out through the app's own button when a page already holds a session (storage wipes raced the async boot); the seed creates the full chain (session→term→subject→class-subject→students→enrolments→assignment→template→assessment→scores→**scheme + process run** — the approval guard needs a current successful processing run, and the worker must be up or the walk dead-ends); TOTP is generated locally (RFC 6238 over the seeded secret).
+- **Coverage-tooling anomaly (open)**: app-wide coverage reports ~78% total and claims `workflow/service.py`'s transition body (the very lines the passing lifecycle tests prove run) is unexecuted, on this Linux clone's editable install. Substance is verified by the suites themselves; the metric needs a follow-up (re-measure from a non-editable install or CI) before any gate is trusted again.
 
 ---
 

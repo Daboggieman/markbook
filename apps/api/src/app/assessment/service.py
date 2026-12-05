@@ -212,6 +212,7 @@ class AssessmentService:
         term_id: UUID | None = None,
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
+        workflow_state: str | None = None,
     ) -> list[Assessment]:
         """`school` scope lists everything; `assigned` narrows to the actor's
         teacher assignments (spec §7.2); `own` makes no sense for assessments
@@ -222,12 +223,17 @@ class AssessmentService:
                 term_id=term_id,
                 class_id=class_id,
                 subject_id=subject_id,
+                workflow_state=workflow_state,
                 teacher_user_id=actor.user_id,
             )
         if scope != "school":
             raise ProblemError(PERMISSION_DENIED, "assessments.view requires school or assigned")
         return await self._repo.list_assessments(
-            school_id, term_id=term_id, class_id=class_id, subject_id=subject_id
+            school_id,
+            term_id=term_id,
+            class_id=class_id,
+            subject_id=subject_id,
+            workflow_state=workflow_state,
         )
 
     # ---- score sheet -----------------------------------------------------------
@@ -281,14 +287,16 @@ class AssessmentService:
 
     # ---- score entry -----------------------------------------------------------
 
-    async def _check_enter_scope(self, assessment: Assessment, actor: Actor, scope: str) -> None:
+    async def _check_enter_scope(
+        self, assessment: Assessment, actor: Actor, scope: str, permission: str = "scores.enter"
+    ) -> None:
         """The Phase 3 exit criterion: a teacher with only the `assigned`
         scope may not write a score outside their assignments. `school` scope
         (admin) passes; `own` is meaningless for scores and denied."""
         if scope == "school":
             return
         if scope != "assigned":
-            raise ProblemError(PERMISSION_DENIED, "scores.enter requires school or assigned scope")
+            raise ProblemError(PERMISSION_DENIED, f"{permission} requires school or assigned scope")
 
         term = await self._one_or_404(
             Term, school_id=assessment.school_id, id_=assessment.term_id, label="Term"
@@ -315,6 +323,51 @@ class AssessmentService:
                 "You are not assigned to this class/subject for the assessment's session",
                 status=403,
             )
+
+    async def check_transition_scope(
+        self, assessment: Assessment, actor: Actor, scope: str, permission: str
+    ) -> None:
+        """Public seam for the workflow module (Phase 5): `scores.submit` and
+        `scores.review` are scoped actions like score entry — a teacher with
+        only the `assigned` scope may act only on assessments inside their
+        assignments. Same assignment resolution, one definition."""
+        await self._check_enter_scope(assessment, actor, scope, permission=permission)
+
+    async def get_score_cell(
+        self,
+        school_id: UUID,
+        *,
+        assessment_id: UUID,
+        subject_enrolment_id: UUID,
+        component_key: str,
+    ) -> schemas.ScoreCell | None:
+        """Public seam for the sync module (Phase 7 §11.4): the cell's current
+        server value and version, for the conflict view ("mine vs server")."""
+        score = await self._repo.get_score_for_cell(
+            school_id,
+            assessment_id=assessment_id,
+            subject_enrolment_id=subject_enrolment_id,
+            component_key=component_key,
+        )
+        if score is None:
+            return None
+        return schemas.ScoreCell.model_validate(score)
+
+    async def list_assigned_editable(self, actor: Actor) -> list[Assessment]:
+        """Public seam for the sync module (Phase 7 §11.1): the actor's
+        ASSIGNED assessments in EDITABLE states — the offline cache's scope
+        (spec §11: offline is limited to entering CA scores, so nothing else
+        is ever cached)."""
+        from app.assessment.models import EDITABLE_STATES
+
+        out: list[Assessment] = []
+        for state in sorted(EDITABLE_STATES):
+            out.extend(
+                await self._repo.list_assessments(
+                    actor.school_id, workflow_state=state, teacher_user_id=actor.user_id
+                )
+            )
+        return out
 
     async def _editable_assessment(self, school_id: UUID, assessment_id: UUID) -> Assessment:
         assessment = await self.get_assessment(school_id, assessment_id)

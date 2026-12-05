@@ -14,6 +14,7 @@ Rules (spec §7.1):
   - MFA: TOTP, mandatory for Super Admin and privileged roles.
 """
 
+import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -21,7 +22,8 @@ import pyotp
 from passlib.context import CryptContext
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.identity.models import Session, User
+from app.access.schemas import EffectivePermission, UserProfileResponse
+from app.identity.models import Device, Session, User
 from app.identity.repository import IdentityRepository
 from app.identity.schemas import LoginResponse, MfaSetupResponse, RefreshResponse
 from app.identity.tokens import create_access_token, generate_refresh_token, hash_refresh_token
@@ -32,6 +34,7 @@ from app.platform.errors import (
     CONFLICT,
     INVALID_CREDENTIALS,
     INVALID_REFRESH,
+    MFA_REQUIRED,
     NOT_FOUND,
     REFRESH_REUSED,
     SESSION_EXPIRED,
@@ -39,7 +42,8 @@ from app.platform.errors import (
 )
 
 # Argon2id password hashing (spec §7.1); parameters come from config.
-_pwd_context: "PasswordContext" | None = None
+# Declared AFTER the PasswordContext class: a module-level forward reference
+# (`"PasswordContext" | None`) evaluates eagerly on Python ≤3.12 and raises.
 
 
 class PasswordContext:
@@ -69,11 +73,14 @@ class PasswordContext:
         return self._ctx.needs_update(password_hash)
 
 
-def _password_context() -> "PasswordContext":
+_pwd_context: PasswordContext | None = None
+
+
+def _password_context() -> PasswordContext:
     global _pwd_context
     if _pwd_context is None:
-        _pwd_context = PasswordContext()  # type: ignore[assignment]
-    return _pwd_context  # type: ignore[return-value]
+        _pwd_context = PasswordContext()
+    return _pwd_context
 
 
 def hash_password(password: str) -> str:
@@ -219,7 +226,7 @@ class IdentityService:
             token_version=user.token_version,
             session_id=session.id,
         )
-        return RefreshResponse(access_token=access_token, expires_in=ttl)
+        return RefreshResponse(access_token=access_token, refresh_token=new_refresh, expires_in=ttl)
 
     # ---- logout / revocation ----------------------------------------------
 
@@ -229,6 +236,35 @@ class IdentityService:
     async def revoke_all_sessions(self, user_id: uuid.UUID) -> None:
         await self._repo.revoke_all_user_sessions(user_id)
         await self._repo.increment_token_version(user_id)
+
+    # ---- profile ------------------------------------------------------------
+
+    async def profile(self, user_id: uuid.UUID) -> UserProfileResponse:
+        """The signed-in user with their effective permissions (Phase 6).
+
+        The web client renders its navigation from effective_permissions —
+        the UI hides actions it has no permission for; the backend still
+        enforces everything independently (spec: UI hiding is UX, never the
+        gate). Grants come through the access gateway (access.dependency),
+        not access.repository — a forbidden edge (contracts.ini).
+        """
+        from app.access.dependency import load_grants
+
+        user = await self._repo.get_user_by_id(user_id)
+        if user is None:
+            raise ProblemError(NOT_FOUND, "User not found", status=404)
+        grants = await load_grants(self._s, user_id)
+        return UserProfileResponse(
+            user_id=user.id,
+            school_id=user.school_id,
+            email=str(user.email),
+            username=str(user.username),
+            is_super_admin=user.is_super_admin,
+            roles=[],
+            effective_permissions=[
+                EffectivePermission(code=code, scope_type=scope) for code, scope in grants
+            ],
+        )
 
     # ---- users ------------------------------------------------------------
 
@@ -293,7 +329,115 @@ class IdentityService:
         return MfaSetupResponse(secret=secret, otpauth_uri=uri)
 
     async def verify_mfa(self, user: User, totp_code: str) -> bool:
+        """Check a TOTP code; the FIRST successful verify completes enrolment
+        (mfa_enabled flips here — until then the secret is pending and
+        reauth still treats the account as non-MFA)."""
 
         if not user.mfa_secret:
             return False
-        return pyotp.TOTP(user.mfa_secret).verify(totp_code, valid_window=1)
+        ok = pyotp.TOTP(user.mfa_secret).verify(totp_code, valid_window=1)
+        if ok and not user.mfa_enabled:
+            user.mfa_enabled = True
+        return ok
+
+    # ---- step-up re-auth (Phase 5, spec §7.1) -------------------------------
+
+    async def reauth(
+        self,
+        *,
+        user_id: uuid.UUID,
+        session_id: uuid.UUID,
+        password: str,
+        totp_code: str | None = None,
+    ) -> tuple[str, int]:
+        """Fresh credential check for sensitive operations (lock/publish).
+
+        Returns a NEW access token for the SAME session with a `reauth_at`
+        claim — the caller's original token stays valid but does not satisfy
+        the reauth window. `session_id` comes from the caller's verified JWT
+        (the reauth endpoint is only reachable by an authenticated actor), so
+        the step-up token cannot outlive the session it was minted for.
+        Deliberately no lockout/throttling on failure: the caller is already
+        an authenticated principal, and a stolen-token attacker gains nothing
+        by seeing 401s. Wrong password is a plain 401.
+        """
+        user = await self._repo.get_user_by_id(user_id)
+        if user is None or user.status != "active":
+            raise ProblemError(ACCOUNT_NOT_ACTIVE, "Account is not active", status=403)
+
+        if not _password_context().verify(password, user.password_hash):
+            raise ProblemError(INVALID_CREDENTIALS, "Invalid password", status=401)
+
+        if user.mfa_enabled:
+            if not totp_code:
+                raise ProblemError(
+                    MFA_REQUIRED, "MFA code required to complete re-authentication", status=401
+                )
+            if not await self.verify_mfa(user, totp_code):
+                raise ProblemError(INVALID_CREDENTIALS, "Invalid MFA code", status=401)
+
+        token, ttl = create_access_token(
+            user_id=user.id,
+            school_id=user.school_id,
+            token_version=user.token_version,
+            session_id=session_id,
+            reauth_at=int(datetime.now(UTC).timestamp()),
+            reauth_mfa=user.mfa_enabled,  # TOTP verified above iff mfa_enabled
+        )
+        return token, ttl
+
+    # ---- devices (Phase 7, spec §11.1) ---------------------------------------
+
+    async def register_sync_device(
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        label: str | None,
+        platform: str | None,
+    ) -> tuple[Device, str]:
+        """A DELIBERATE sync device (distinct from login-session devices):
+        registered by the user for offline work, with a per-device key
+        returned ONCE in this response — the only delivery it ever gets."""
+        device_key = secrets.token_bytes(32)
+        device = Device(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            school_id=school_id,
+            label=label,
+            platform=platform,
+            device_key=device_key,
+        )
+        await self._repo.create_device(device)
+        return device, device_key.hex()
+
+    async def get_active_device(
+        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+    ) -> Device | None:
+        """The §11.3 step-2 check: the device must exist, belong to the
+        user, and not be revoked."""
+        device = await self._repo.get_device_by_id(device_id)
+        if (
+            device is None
+            or device.user_id != user_id
+            or device.school_id != school_id
+            or device.revoked_at is not None
+        ):
+            return None
+        await self._repo.touch_device(device)
+        return device
+
+    async def list_devices(self, *, user_id: uuid.UUID, school_id: uuid.UUID) -> list[Device]:
+        return await self._repo.list_devices(user_id=user_id, school_id=school_id)
+
+    async def revoke_device(
+        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+    ) -> bool:
+        """Revoke a device (spec §13.1 — revoke a compromised device). The
+        device's local data is wiped by the CLIENT on its next contact."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id or device.user_id != user_id:
+            return False
+        if device.revoked_at is None:
+            await self._repo.revoke_device(device.id)
+        return True

@@ -1,11 +1,13 @@
 """Access repository — SQL queries (Phase 1)."""
 
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.models import Role, RolePermission, UserRole
+from app.access.models import Permission, Role, RolePermission, UserRole
 
 
 class AccessRepository:
@@ -80,9 +82,18 @@ class AccessRepository:
         await self._s.flush()
 
     async def assign_role_to_user(
-        self, *, user_id: UUID, role_id: UUID, granted_by: UUID | None
+        self, *, user_id: UUID, role_id: UUID, school_id: UUID, granted_by: UUID | None
     ) -> None:
-        self._s.add(UserRole(user_id=user_id, role_id=role_id, granted_by=granted_by))
+        # school_id is NOT NULL in migration 0002 (RLS denormalisation) — a
+        # grant is always issued within one school's context.
+        self._s.add(
+            UserRole(
+                user_id=user_id,
+                role_id=role_id,
+                school_id=school_id,
+                granted_by=granted_by,
+            )
+        )
         await self._s.flush()
 
     async def is_super_admin(self, user_id: UUID) -> bool:
@@ -93,3 +104,49 @@ class AccessRepository:
             .limit(1)
         )
         return bool(result.scalar_one_or_none())
+
+    # ---- roles platform (Phase 6) -----------------------------------------
+
+    async def permissions_all(self) -> list[Permission]:
+        """The global catalogue seeded by migration 0002 — never mutated."""
+        result = await self._s.execute(select(Permission).order_by(Permission.code))
+        return list(result.scalars().all())
+
+    async def permissions_for_roles(
+        self, role_ids: list[UUID]
+    ) -> dict[UUID, list[tuple[str, str]]]:
+        """(permission_code, scope_type) grants grouped by role, one query."""
+        if not role_ids:
+            return {}
+        result = await self._s.execute(
+            select(
+                RolePermission.role_id,
+                RolePermission.permission_code,
+                RolePermission.scope_type,
+            ).where(RolePermission.role_id.in_(role_ids))
+        )
+        out: dict[UUID, list[tuple[str, str]]] = {}
+        for role_id, code, scope in result:
+            out.setdefault(role_id, []).append((code, scope))
+        return out
+
+    async def roles_for_user(self, user_id: UUID) -> list[Role]:
+        """Roles the user currently holds (for the per-user management UI)."""
+        result = await self._s.execute(
+            select(Role)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .where(UserRole.user_id == user_id)
+            .order_by(Role.name)
+        )
+        return list(result.scalars().all())
+
+    async def unassign_role_from_user(self, user_id: UUID, role_id: UUID) -> bool:
+        """Revoke one role grant; True when a junction row was removed."""
+        result = cast(
+            CursorResult,
+            await self._s.execute(
+                delete(UserRole).where(UserRole.user_id == user_id, UserRole.role_id == role_id)
+            ),
+        )
+        await self._s.flush()
+        return bool(result.rowcount)

@@ -36,6 +36,13 @@ dev = [
     "import-linter>=2.1",
     "types-passlib",
 ]
+# The worker's lazy-imported runtime deps (ADR 005): PDF rendering and the
+# S3 storage client. The compose worker image installs `.[worker]`; without
+# them every documents.* job dies at the render/storage step.
+worker = [
+    "weasyprint>=63",
+    "boto3>=1.35",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -75,6 +82,13 @@ warn_return_any = true
 # uuid_extensions (installed by the uuid7 distribution) ships without stubs; the
 # import is confined to people.models.uuid7().
 module = ["uuid_extensions"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Phase 5 optional runtime deps, imported lazily inside functions (ADR 005:
+# WeasyPrint runs in the worker only; boto3 only in the storage client). Not
+# installed in the dev venv — the seams raise a clear RuntimeError instead.
+module = ["weasyprint", "boto3"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

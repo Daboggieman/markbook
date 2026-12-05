@@ -37,4 +37,5 @@ build/
 .DS_Store
 
 # Tauri (Phase 7)
-apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/target/markbook_data/
+apps/api/data/

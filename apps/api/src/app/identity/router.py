@@ -10,7 +10,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from app.access.dependency import get_actor_db, public, require
+from app.access.dependency import authenticated, get_actor_db, public, require
+from app.access.schemas import UserProfileResponse
 from app.access.service import Actor
 from app.identity import schemas
 from app.identity.service import IdentityService
@@ -74,15 +75,67 @@ async def refresh(body: schemas.RefreshRequest) -> schemas.RefreshResponse:
 
 @router.post("/logout")
 async def logout(
-    actor: Actor = Depends(require("sessions.manage")),
+    actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Revoke the current session (spec Â§7.1)."""
+    """Revoke the current session (spec Â§7.1).
+
+    Self-service: any signed-in principal may end their OWN session — a
+    permission gate here (e.g. sessions.manage) would 403 every ordinary
+    user's sign-out button.
+    """
     from app.identity.repository import IdentityRepository
 
     repo = IdentityRepository(session)
     await repo.revoke_session(actor.session_id)
+    await session.commit()
     return {"status": "logged_out"}
+
+
+@router.post("/reauth", response_model=schemas.ReauthResponse)
+async def reauth(
+    body: schemas.ReauthRequest,
+    actor: Actor = Depends(authenticated()),
+    session=Depends(get_actor_db),
+) -> schemas.ReauthResponse:
+    """Step-up credential check (spec 7.1).
+
+    Verifies the password (and the TOTP code when the user has MFA enabled)
+    and returns a NEW access token for the SAME session carrying a
+    `reauth_at` claim. Sensitive routes (lock, publish) require that claim
+    to be within the last 5 minutes; publish additionally requires the MFA
+    flag on the claim. The caller's original token remains valid but never
+    satisfies those routes.
+    """
+    service = IdentityService(session)
+    token, ttl = await service.reauth(
+        user_id=actor.user_id,
+        session_id=actor.session_id,
+        password=body.password,
+        totp_code=body.totp_code,
+    )
+    return schemas.ReauthResponse(access_token=token, expires_in=ttl)
+
+
+# ---------------------------------------------------------------------------
+# Profile
+# ---------------------------------------------------------------------------
+
+
+@router.get("/users/me", response_model=UserProfileResponse)
+async def users_me(
+    actor: Actor = Depends(authenticated()),
+    session=Depends(get_actor_db),
+) -> UserProfileResponse:
+    """The signed-in user with their effective permissions (Phase 6).
+
+    The web client renders its navigation from effective_permissions — the
+    UI hides actions the actor lacks, while the backend enforces every
+    action independently. Viewing your own profile needs no permission,
+    hence `authenticated()` rather than `require(...)`.
+    """
+    service = IdentityService(session)
+    return await service.profile(actor.user_id)
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +174,10 @@ async def mfa_verify(
         raise ProblemError("NOT_FOUND", "User not found", status=404)
     service = IdentityService(session)
     ok = await service.verify_mfa(user, body.totp_code)
+    if ok:
+        # the enrolment flip must persist — without this the account never
+        # becomes MFA-enabled and publish's reauth_mfa gate never opens
+        await session.commit()
     return {"verified": ok}
 
 
