@@ -32,21 +32,35 @@ What was decided.
 What this makes easy, what it makes hard, what it rules out.
 ```
 
+In practice the later ADRs (005, 006) open with a `Decides:` line naming the open decision
+or spec clause they close instead of a `Status:` header — either form is fine; what matters
+is the decision, date, and the forces.
+
 ## Environment variables
 
 Secrets come from the environment, never the repo. The `.env.example` file lists every variable
 the app reads, with placeholder values. `.env` is gitignored. No exceptions, including for
 local development.
 
+All app settings are `MARKBOOK_`-prefixed (pydantic-settings, `app/platform/config.py` —
+`database_url` ← `MARKBOOK_DATABASE_URL`, etc.). The dev defaults live in
+`infra/compose.dev.yml` and the seed scripts; they are dev-only by design, not secrets.
+
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Postgres connection string (app role, non-superuser) |
-| `DATABASE_MIGRATION_URL` | Migration/ops role — separate from the app role |
-| `REDIS_URL` | Redis connection |
-| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` | Object storage |
-| `JWT_SECRET` | Access-token signing key |
-| `ARGON2ID_PARAMS` | Tuned hashing parameters |
-| `SCHOOL_ID` | The one school's UUID, for local dev seeding |
+| `MARKBOOK_DATABASE_URL` | Postgres connection string (app role, non-superuser) |
+| `MARKBOOK_DATABASE_MIGRATION_URL` | Migration/ops role — separate from the app role (spec §5) |
+| `MARKBOOK_REDIS_URL` | Redis connection |
+| `MARKBOOK_STORAGE_BACKEND` | `s3` (prod default) or `fs` (dev — MinIO is undistributable, ADR in 09's Phase 6 notes) |
+| `MARKBOOK_STORAGE_DIR` | The `fs` backend's write directory (`apps/api/data/storage/`) |
+| `MARKBOOK_S3_ENDPOINT`, `MARKBOOK_S3_BUCKET`, `MARKBOOK_S3_ACCESS_KEY`, `MARKBOOK_S3_SECRET_KEY` | Object storage (when backend is `s3`) |
+| `MARKBOOK_JWT_SECRET` | Access-token signing key (rotate for any shared/staging deploy) |
+| `MARKBOOK_LOG_LEVEL`, `MARKBOOK_LOG_FORMAT` | Logging |
+
+Argon2id tuning is env-configurable as three separate settings
+(`MARKBOOK_ARGON2ID_TIME_COST` / `_MEMORY_COST` / `_PARALLELISM`), not one `ARGON2ID_PARAMS`
+string from the original plan. `SCHOOL_ID` was never an env setting — seeding takes the
+school from `scripts/seed_dev_admin.py`.
 
 ## Import-linter
 
@@ -58,7 +72,12 @@ fix the boundary, do not weaken the contract.
 
 - Do not commit generated files: `packages/api-client/` is generated but **is** committed, so
   that a stale client is visible in review rather than silently regenerated at build time.
-- Do not commit `.env`, `*.sqlite`, `dist/`, `node_modules/`, `.venv/`.
+- Do not commit `.env`, `*.sqlite`, `*.db`, `dist/`, `node_modules/`, `.venv/`, the Rust
+  build tree (`apps/desktop/src-tauri/target/`), or Playwright run artifacts
+  (`apps/web/test-results/`, `apps/web/playwright-report/`). The root `.gitignore` owns the
+  full list. Committed exceptions: `packages/api-client/`, the Tauri icon set and
+  `gen/schemas/` (regenerable but reviewed like the client), `apps/api/data/` is NOT
+  committed (local FS storage).
 - **One branch per phase.** The working branch is named for the phase
   (e.g. `markbook_phase_0`), branched from `master` for Phase 0 and from the previous phase's
   branch after that. Record it in [`01-current-state.md`](01-current-state.md) when a phase

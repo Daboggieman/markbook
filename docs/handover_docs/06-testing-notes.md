@@ -51,30 +51,43 @@ every push.
 
 ## Sync test scenarios
 
-`tests/sync/` covers: duplicate op, retry-after-timeout, conflict, revoked device, revoked
-permission, locked assessment, stale base version. Each is a `pytest` case that runs the full
-server-side push handler against a test DB.
+Two layers, per §14:
 
-## CI test commands
+- **Server** (`apps/api/tests/sync/test_sync_api.py`, 14 tests, real DB): duplicate op
+  replay, retry-after-timeout (identical response from the ledger), conflict (server value +
+  version returned, never overwritten), revoked device (`DEVICE_REVOKED`), no device,
+  unassigned assessment, locked assessment, mixed-batch independence, device key shown
+  once, foreign-device revoke 404, bootstrap scope, pull cursor walk + stop + new-changes.
+- **Client** (`apps/web/src/test/`): the sync engine's 11 vitest tests (queue collapse,
+  conflict mine/server, wipe on DEVICE_REVOKED and on 403 pull, cursor advance), the offline
+  score sheet's 3 (cache render, op queue, disabled transitions), DevicesPage's 4.
+
+## Verification commands (as actually run; from the repo root)
 
 ```bash
-# Fast
-.venv/bin/ruff check .
-.venv/bin/ruff format --check .
-.venv/bin/mypy apps/api/src/app/grading apps/api/src/app/access  # strict on these
+# API (venv lives at apps/api/.venv)
+cd apps/api
+.venv/bin/ruff check src ../worker tests
+.venv/bin/mypy src/app                      # the whole app, not just strict modules
+.venv/bin/pytest tests/ -q                  # 261 passed as of 2026-12-04 (needs the dev
+                                            #   compose stack up: docker compose -f
+                                            #   infra/compose.dev.yml up -d postgres redis)
 
-# Unit
-.venv/bin/pytest apps/api/src/app/grading/engine/ -q
+# Web (from apps/web)
+npm run test                                # vitest: 51 passed
+npm run build                               # tsc + vite
 
-# Integration (requires testcontainers)
-.venv/bin/pytest apps/api/tests/ -q --tb=short
-
-# OpenAPI contract (Phase 1+)
-.venv/bin/check-openapi-breakage  # fails CI on breaking change
+# OpenAPI contract
+.venv/bin/python scripts/dump_openapi.py    # regenerate; the web client is built from it
 ```
 
-## Coverage minimums
+There is no `check-openapi-breakage` CI tool — the contract is guarded by regenerating the
+client (`packages/api-client`) and the web build's tsc pass against it.
 
-- `grading` engine: **90%**
-- `access` service: **90%**
-- `workflow` transitions: **90%**
+## Coverage
+
+No coverage gate is wired (`pyproject.toml` has no fail-under). Measured app-wide coverage
+runs ~78% but **that number is an artifact** — the Phase 6 close found the tracer claiming
+executed code unexecuted (editable-install interaction; see
+[`09-phase-acceptance.md`](09-phase-acceptance.md) Phase 6 notes). Do not trust or gate on
+coverage numbers from the editable install; re-measure from a clean install or CI first.

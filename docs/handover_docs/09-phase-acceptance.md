@@ -287,10 +287,20 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Sync test suite | — | — |
-| Duplicate prevention | — | — |
-| Revocation wipe | — | — |
-| Offline guards | — | — |
+| Sync test suite | ✅ 2026-12-04 | `pytest tests/sync/` → 14 passed; full API suite 261 passed. Covers §14's list: duplicate op (re-push replays, never re-applies), retry after timeout (the same idempotency_key → `duplicate`), conflict (stale base_version → the server value+version, never overwritten), revoked device (`DEVICE_REVOKED`), locked assessment (rejected), unassigned assessment (rejected), mixed batch (each op settles independently) — plus device registration (the per-device key returned exactly once) and bootstrap/pull cursor behavior |
+| Duplicate prevention | ✅ 2026-12-04 | `test_applies_and_replays_duplicate` — the applied op's `sync_operations` row is the dedupe record; the re-push answers `duplicate` with the STORED result; the score's version stays 1 (no second apply). Server-side dedupe on the UNIQUE idempotency_key (§13.1's replay mitigation) |
+| Revocation wipe | ✅ 2026-12-04 | Server: `test_rejected_for_revoked_device` (the push answers the revocation shape) + `test_cannot_revoke_foreign_user_device`. Client (the sync engine's vitest suite, 11 tests): a `DEVICE_REVOKED` push outcome or a 403 on pull wipes the ENTIRE store — cache, queue, meta, device identity (`wipes the store when the device is revoked`, `wipes when pull answers 403`) |
+| Offline guards | ✅ 2026-12-04 | `ScoreSheetOffline.test.tsx` — offline, the sheet renders from the local cache (the API never called), saves become §11.2 ops in the queue ("Queue N changes"; the cache's version is `base_version`), and every workflow transition is disabled with the offline hint (§11: offline is score entry only). Same-cell ops collapse to the latest before push (§11.2, engine-tested) |
+
+#### Phase 7 notes and deviations (2026-12-04)
+
+- **The outbox dispatcher from Phase 6's close is the load-bearing seam here too** — document jobs ride it; nothing new needed.
+- **The conflict view's server side** needed one new public seam (`AssessmentService.get_score_cell`) plus `list_assigned_editable` (the cache scope); the sync module calls other modules through service interfaces only.
+- **The §11.4 resolution note** travels as the op's `reason` into `score_changes.reason` + the audit trail.
+- **At-rest encryption is a recorded GAP** (ADR 006): plugin-sql's SQLite is not SQLCipher; interim = minimal cache scope + full revocation wipe + the OS's full-disk encryption. Phase 8's threat-model review closes it (SQLCipher plugin build or stronghold). The `LocalStore` seam confines the swap to one adapter.
+- **The tombstone ledger was not built**: assignment removals surface via bootstrap's wholesale cache replace (the server's scope is the truth; reconciliation is free). The §11.5 tombstone shape stays in the API for when a true ledger is needed.
+- **The Tauri shell** (`apps/desktop/src-tauri`): the window loads the WEB build (`frontendDist: ../../web/dist` — no duplicated UI); the sync engine + the SQLite adapter live in the shared `apps/web/src/sync` module; the platform seam (`isTauri()`) arms the engine only inside Tauri.
+- **Build environment without sudo**: the Tauri Linux deps (webkit2gtk/gtk/cairo dev headers + pkgconf) were assembled into a user-local tree (`~/tauri-deps` — `apt download` + `dpkg -x` + the `.pc` prefix rewrites; PKG_CONFIG_PATH/RUSTFLAGS point cargo there). `cargo check`/`cargo build` run clean. The machine-level install (sudo apt) remains the tidier long-term path.
 
 ---
 

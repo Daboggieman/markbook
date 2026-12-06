@@ -43,7 +43,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [online, setOnline] = useState(() => isOnline());
   const [lastReport, setLastReport] = useState<SyncReport | null>(null);
   const [version, setVersion] = useState(0);
-  const [store] = useState<LocalStore | null>(() => (isTauri() ? new MemoryStore() : null));
+  // The desktop's store opens ASYNC (the SQLite file + schema); the web has
+  // none. Dynamic import keeps the Tauri plugin out of the browser bundle.
+  const [store, setStore] = useState<LocalStore | null>(null);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    void (async () => {
+      const { SqliteStore } = await import("./sqlite-store");
+      const opened = await SqliteStore.open();
+      if (alive) setStore(opened);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const engine = useMemo(
     () => (store ? new SyncEngine(store, openapiSyncApi) : null),

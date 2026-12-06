@@ -1,6 +1,8 @@
 """Upgrade the dev database to head (runbook helper).
 
-Usage (from apps/api): .venv/Scripts/python.exe scripts/upgrade_dev.py
+Usage (from apps/api):
+    Linux/macOS:  .venv/bin/python scripts/upgrade_dev.py
+    Windows:      .venv\\Scripts\\python.exe scripts/upgrade_dev.py
 
 Uses MARKBOOK_DATABASE_MIGRATION_URL (the markbook_ops role) from .env —
 migrations never run as the app role (spec §5). env.py's explicit-URL rule

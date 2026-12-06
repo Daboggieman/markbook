@@ -1,7 +1,8 @@
 """Create the first dev Super Admin (runbook helper).
 
-Usage (from apps/api):
-    .venv/Scripts/python.exe scripts/seed_dev_admin.py [email] [password]
+Usage (from apps/api; .venv lives there):
+    Linux/macOS:  .venv/bin/python scripts/seed_dev_admin.py [email] [password]
+    Windows:      .venv\\Scripts\\python.exe scripts/seed_dev_admin.py [email] [password]
 
 Defaults: admin@seed.school / Dev-Admin-2026
 Uses the app role (MARKBOOK_DATABASE_URL) with tenant context set — the same

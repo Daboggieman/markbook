@@ -31,8 +31,11 @@ modules ship.*
 - `authenticate(email, password)` → `(User, AccessToken, RefreshToken)`
 - `refresh_access_token(refresh_token)` → `(AccessToken, RefreshToken)`  # rotates old
 - `revoke_session(session_id, actor_id)`
-- `get_devices(user_id)` → list[`Device`]
-- `revoke_device(device_id)`
+- `register_sync_device(*, user_id, school_id, label, platform)` → `(Device, key_hex)`  # Phase 7 §11.1 — the per-device key is returned ONCE
+- `get_active_device(*, user_id, school_id, device_id)` → `Device | None`  # §11.3 step 2: active + owned; touches last_seen
+- `list_devices(*, user_id, school_id)` → list[`Device`]
+- `revoke_device(*, user_id, school_id, device_id)` → bool
+- `verify_mfa(...)`  # first success flips `mfa_enabled` and commits (Phase 6 fix)
 
 ### access service
 
@@ -55,6 +58,8 @@ modules ship.*
 - `enqueue_import(school_id, assessment_id, csv_text, actor, *, scope)` → `Job`  # scope checked at enqueue time
 - `get_score_history(school_id, score_id)` → list[`ScoreChange`]
 - `get_job(school_id, job_id)` → `Job`
+- `get_score_cell(school_id, *, assessment_id, subject_enrolment_id, component_key)` → `ScoreCell | None`  # Phase 7 seam: the conflict view's server side
+- `list_assigned_editable(actor)` → list[`Assessment`]  # Phase 7 seam: the offline cache's scope
 
 Read edges: `assessment.repository` joins `academic.models` (Enrolment, ClassSubject,
 SubjectEnrolment, Term, TeacherAssignment) and `people.models` (Student) for the score-sheet
@@ -94,5 +99,32 @@ with NULL total/grade/position and the `no_scoreable_components` flag.
 - `publish(assessment_id, actor)` → `PublishedDocument`
 - `correct(assessment_id, reason, actor)` → `PublishedDocument`
 
-*Cross-module call note:* `workflow.publish` calls `documents.generate_report_card(...)`. The
-outbox event `results.published` is the trigger; the worker handles the delivery.
+*Cross-module call note:* `workflow.publish` / `correct` do NOT call documents directly —
+they insert a `documents.report_cards` jobs row and outbox events (`results.published` /
+`results.corrected`); `platform.outbox.dispatch_outbox_batch` (run by the worker) relays the
+events to arq, and the worker's documents job performs the render. Phase 6 built the
+dispatcher after the E2E walk found jobs stranded queued forever.
+
+### documents service (Phase 5)
+
+- `create_report_card_job(school_id, assessment_id, actor)` → `Job`  # §16: report cards are job-generated, never inline
+- `create_transcript_job(school_id, enrolment_id, actor)` → `Job`
+- `generate_report_cards(...)` / `generate_transcript(...)`  # the deterministic render core — worker-side only, versioned via `_version_and_store` (pg_advisory_xact_lock per stream, Phase 6 fix)
+- `list_for_assessment(school_id, assessment_id)` → list of document metadata  # latest per (student, kind, version)
+
+Storage: `documents/storage.py` — S3 in prod; LocalStorage (`MARKBOOK_STORAGE_BACKEND=fs`,
+writes `apps/api/data/storage/`) in dev since MinIO is undistributable (2025). The API
+serves files through a presigned-equivalent auth'd route, never a public path.
+
+### sync service (Phase 7, spec §11)
+
+- `register_device(*, actor, label, platform)` → `DeviceRegisterResponse`  # the device key is returned exactly once
+- `push(*, actor, device_id, ops)` → `SyncPushResponse`  # §11.3: per-op outcome (`applied` / `conflict` / `rejected` / `duplicate`); each op runs in a savepoint, its ledger row written OUTSIDE it; results persist in `sync_operations` so retries replay identically
+- `bootstrap(*, actor)` → `BootstrapResponse`  # the assigned-editable scope (§11.1: the cache is minimal by construction)
+- `pull(*, actor, since)` → `PullResponse`  # `(updated_at, id)` cursor, `Z`-suffixed (a `+00:00` in a query string decodes as a space and breaks the round-trip)
+
+Auth: push requires an active device (`x-device-id` header) whose owner matches the actor —
+a revoked device gets `DEVICE_REVOKED` and the client wipes its store (§11.1 step 4). Pull
+and bootstrap take NO device header: scope = the actor's own assigned-editable scope. The
+client engine lives in `apps/web/src/sync/` (storage- and network-agnostic seams; SQLite
+adapter for Tauri, MemoryStore for tests — ADR 006 records the at-rest encryption gap).
