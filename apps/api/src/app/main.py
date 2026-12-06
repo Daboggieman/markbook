@@ -49,14 +49,29 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
     )
 
-    # CORS — strict allowlist per spec §13.1 (filled in Phase 1 with the web app URL).
+    # CORS — strict allowlist per spec §13.1 (origins from settings so prod
+    # can list its web origin; Phase 8 hardening).
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173"],  # Vite dev server
+        allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
     )
+
+    # Security headers on every response (spec §13.1). HSTS only when TLS
+    # terminates in front of this process; the load balancer sets TLS.
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if settings.environment != "dev":
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     # Exception handler for our typed errors.
     # (Cast needed: starlette's registry is typed for Exception, the handler

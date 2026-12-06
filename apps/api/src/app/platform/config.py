@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     # Redis
     redis_url: str = "redis://localhost:6379/0"
+    cors_origins: list[str] = ["http://localhost:5173"]  # the Vite dev origin
 
     # Object storage (S3-compatible; MinIO in dev)
     s3_endpoint: str = "http://localhost:9000"
@@ -57,6 +58,11 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_lockout_seconds: int = 900  # 15 min
     login_throttle_window_seconds: int = 900
+    # Per-user request budgets (Phase 8, spec §13.1): a default for every
+    # authenticated route and a much smaller one for sensitive permissions.
+    user_rate_window_seconds: int = 300
+    user_rate_limit_per_window: int = 600
+    sensitive_rate_limit_per_window: int = 60
 
     # Idempotency
     idempotency_key_ttl_seconds: int = 60 * 60 * 24  # 24 h per spec §8

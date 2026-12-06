@@ -29,6 +29,7 @@ from app.platform.config import get_settings
 from app.platform.db import get_sessionmaker, set_tenant_context
 from app.platform.errors import PERMISSION_DENIED, ProblemError
 from app.platform.logging import get_logger
+from app.platform.throttling import check_user_rate_limit
 
 log = get_logger("auth")
 
@@ -128,6 +129,12 @@ def require(
     async def dependency(request: Request) -> Actor:
         actor = await _authenticate(request)
 
+        # The smaller SENSITIVE budget on top of the global default (Phase 8).
+        await check_user_rate_limit(
+            user_id=str(actor.user_id),
+            sensitive=permission in SENSITIVE_PERMISSIONS,
+        )
+
         maker = get_sessionmaker()
         async with maker() as session:
             async with session.begin():
@@ -165,6 +172,10 @@ async def _authenticate(request: Request) -> Actor:
             status=401,
             headers={"WWW-Authenticate": "Bearer"},
         )
+    # The GLOBAL per-user default budget (Phase 8, §13.1) — checked here so it
+    # covers every authenticated route, `require` and self-service alike.
+    # `require` adds the smaller sensitive budget on top (below).
+    await check_user_rate_limit(user_id=str(claims["sub"]), sensitive=False)
     return Actor(
         user_id=UUID(claims["sub"]),
         school_id=UUID(claims["school_id"]),

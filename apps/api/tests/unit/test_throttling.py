@@ -70,3 +70,47 @@ async def test_record_login_success_resets_counters(fake_redis) -> None:
 async def test_check_passes_when_ip_absent(fake_redis) -> None:
     """No IP → only the email counter is consulted; no crash on None."""
     await throttling.check_login_throttle(email="a@x.co", ip=None)
+
+
+# --- Per-user request budgets (Phase 8, spec §13.1) --------------------------
+# The suite's conftest disables the limiter via env (0); these tests build
+# their own Settings instances so real limits are exercised regardless.
+
+from app.platform.config import Settings
+
+
+async def test_user_rate_limit_passes_under_limit(fake_redis: FakeRedis, monkeypatch) -> None:
+    settings = Settings(user_rate_limit_per_window=50)
+    monkeypatch.setattr(throttling, "get_settings", lambda: settings)
+    for _ in range(5):
+        await throttling.check_user_rate_limit(user_id="u1", sensitive=False)
+
+
+async def test_user_rate_limit_raises_at_limit(fake_redis, monkeypatch) -> None:
+    settings = Settings(user_rate_limit_per_window=3)
+    monkeypatch.setattr(throttling, "get_settings", lambda: settings)
+    for _ in range(3):
+        await throttling.check_user_rate_limit(user_id="u2", sensitive=False)
+    with pytest.raises(ProblemError) as exc_info:
+        await throttling.check_user_rate_limit(user_id="u2", sensitive=False)
+    assert exc_info.value.code == RATE_LIMITED
+    assert exc_info.value.status == 429
+
+
+async def test_sensitive_budget_is_smaller(fake_redis, monkeypatch) -> None:
+    settings = Settings(user_rate_limit_per_window=100, sensitive_rate_limit_per_window=2)
+    monkeypatch.setattr(throttling, "get_settings", lambda: settings)
+    assert settings.sensitive_rate_limit_per_window < settings.user_rate_limit_per_window
+    for _ in range(2):
+        await throttling.check_user_rate_limit(user_id="u3", sensitive=True)
+    with pytest.raises(ProblemError):
+        await throttling.check_user_rate_limit(user_id="u3", sensitive=True)
+    # the default budget for the same user is untouched
+    await throttling.check_user_rate_limit(user_id="u3", sensitive=False)
+
+
+async def test_zero_disables_the_limiter(fake_redis, monkeypatch) -> None:
+    settings = Settings(user_rate_limit_per_window=0, sensitive_rate_limit_per_window=0)
+    monkeypatch.setattr(throttling, "get_settings", lambda: settings)
+    for _ in range(10_000):
+        await throttling.check_user_rate_limit(user_id="u4", sensitive=False)

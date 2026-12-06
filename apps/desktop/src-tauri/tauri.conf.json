@@ -9,7 +9,7 @@
   },
   "app": {
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; connect-src 'self' http://localhost:8001 https://*; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
     },
     "windows": [
       {

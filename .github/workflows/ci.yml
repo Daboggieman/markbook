@@ -23,18 +23,21 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install -e ".[dev]" pip-audit
 
       - name: Ruff (lint + format)
         run: |
           ruff check .
           ruff format --check .
 
-      - name: mypy (strict on grading and access)
-        run: mypy src/app/grading src/app/access
+      - name: mypy (whole app)
+        run: mypy src/app
 
       - name: Import-linter (module boundaries)
         run: lint-imports --config contracts.ini
+
+      - name: Dependency audit (known CVEs)
+        run: pip-audit --strict
 
       - name: Unit + API tests (no DB)
         run: pytest tests/unit tests/api -q
@@ -43,16 +46,69 @@ jobs:
         run: pytest tests -m rls -q
         # testcontainers needs no service container; it starts its own postgres.
 
+  web:
+    name: Web — tests, typecheck, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install (workspace)
+        working-directory: .
+        run: npm ci
+
+      - name: Dependency audit (high/critical block)
+        working-directory: .
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Tests
+        run: npm run test -- --run
+
+      - name: Build (tsc + vite)
+        run: npm run build
+
   openapi-diff:
     name: OpenAPI breaking-change check
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Serve OpenAPI and snapshot
+          cache: pip
+
+      - name: Install
         run: |
-          echo "OpenAPI diff gate lands with the first router (Phase 1)."
-          # The contract of record is /openapi.json; CI diffs it against main.
-          # See docs/build_docs/03-api-design.md.
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Dump current schema
+        run: python scripts/dump_openapi.py
+
+      - name: Diff against base
+        run: |
+          BASE_REF="${{ github.base_ref || github.event.before }}"
+          if [ -z "$BASE_REF" ] || [ "$BASE_REF" = "0000000000000000000000000000000000000000" ]; then
+            BASE_REF="origin/main"
+          fi
+          git show "$BASE_REF:packages/api-client/openapi.json" > /tmp/base-openapi.json 2>/dev/null \
+            || { echo "no committed snapshot on $BASE_REF yet — nothing to diff"; exit 0; }
+          python scripts/check_openapi_breakage.py /tmp/base-openapi.json \
+            ../../packages/api-client/openapi.json
+        # The committed snapshot is packages/api-client/openapi.json (regenerated
+        # by scripts/dump_openapi.py whenever routes change; the diff gate fails
+        # the PR if an operation or response status was removed).
