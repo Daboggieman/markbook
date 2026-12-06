@@ -1,10 +1,10 @@
-# Current state — 2026-12-02
+# Current state — 2026-12-04
 
-> **Working branch: `markbook_phase_6`** (cut from the Phase 5 tip, 2026-11-16, at Phase 6
-> start). Phase 5 lives on `markbook_phase_5`; Phase 4 on `markbook_phase_4`; Phase 3 on
-> `markbook_phase_3`; Phase 2 on `markbook_phase_2`; Phase 1 on `markbook_phase_1`;
-> Phase 0 on `markbook_phase_0` / `master` (PR #1).
-> In progress: Phase 6 — web client (exit walk green; ready to close).
+> **Working branch: `markbook_phase_7`** (cut from the Phase 6 tip, 2026-12-02, at Phase 7
+> start). Phase 6 lives on `markbook_phase_6`; Phase 5 on `markbook_phase_5`; Phase 4 on
+> `markbook_phase_4`; Phase 3 on `markbook_phase_3`; Phase 2 on `markbook_phase_2`; Phase 1
+> on `markbook_phase_1`; Phase 0 on `markbook_phase_0` / `master` (PR #1).
+> In progress: Phase 7 — desktop client and sync (all criteria verified; interactive smoke pending).
 
 ## Phase board
 
@@ -17,7 +17,7 @@
 | 4 — Calculation engine and processing | ✅ **COMPLETE** | 2026-11-11 | All exit criteria verified live: full suite **193 passed** (incl. 77 testcontainer-gated tests), coverage on `app.grading` **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 5 — Workflow, locking, publication, documents | ✅ **COMPLETE** | 2026-11-13 | All exit criteria verified live: full suite **243 passed** (exit 0), coverage grading **96%** / access **99%** / workflow **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 6 — Web client | ✅ **COMPLETE** | 2026-12-02 | All exit criteria verified live: **Playwright E2E 4/4** (the full §16 walk over the real app+API+worker: grid entry→submit, review→approve→lock with step-up, publish with re-auth+MFA TOTP, correction→v2 documents) + component tests **33/33** + API suite **247 passed** + build green — see [`09-phase-acceptance.md`](09-phase-acceptance.md). The walk surfaced and fixed **8 real bugs** (refresh-token delivery+rotation race, MFA enrolment persistence, logout permission gate, 401-interceptor vs step-up, worker model registry, missing worker extra, **missing outbox dispatcher**, document version race) + MinIO undistributable → dev FS storage |
-| 7 — Desktop client and sync | not started | — | |
+| 7 — Desktop client and sync | ✅ **COMPLETE** | 2026-12-04 | All exit criteria verified live: sync suite **14/14** (§14's list: duplicates, retry-identical replay, conflicts, revoked device/permission, locked assessment, stale base_version), API **261 passed**, web **51/51** (the sync engine + the offline score sheet + device management), Tauri shell **builds** (the window loads the web build; the sync engine + SQLite store live in the shared `apps/web/src/sync`), revocation wipe engine-tested, online-only gates offline-tested — see [`09-phase-acceptance.md`](09-phase-acceptance.md) + [ADR 006](../adr/006-desktop-local-store.md) (at-rest encryption = the recorded Phase 8 gap) |
 | 8 — Hardening and pilot | not started | — | |
 
 ### Phase 0 verification step (2026-10-24)

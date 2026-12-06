@@ -11,10 +11,14 @@ htmlcov/
 .coverage
 coverage.xml
 
-# Node (packages/web, packages/ui, apps/web, apps/desktop)
+# Node (apps/web, apps/desktop, packages/*)
 node_modules/
 dist/
 *.tsbuildinfo
+
+# Playwright output (never commit run artifacts)
+apps/web/test-results/
+apps/web/playwright-report/
 
 # Environment / secrets
 .env
@@ -25,9 +29,13 @@ dist/
 *.sqlite
 *.db
 *.log
+apps/api/data/
+
+# Rust / Tauri (apps/desktop/src-tauri) — build output, not sources
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/schemas/.tauri/
 
 # Build artifacts
-dist/
 build/
 *.egg-info/
 
@@ -35,7 +43,3 @@ build/
 .vscode/
 .idea/
 .DS_Store
-
-# Tauri (Phase 7)
-apps/desktop/src-tauri/target/markbook_data/
-apps/api/data/

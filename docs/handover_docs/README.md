@@ -8,7 +8,8 @@ app is *meant* to be.
 that dates quickly. Everything else is reference and stays true until the thing it describes
 changes.
 
-Last updated: **2026-10-24** — initial setup.
+Last updated: **2026-12-04** — Phase 7 (desktop + sync) closed; the staging rule updated to
+match the user's current instruction (staging is the agent's; commit and push are the user's).
 
 ## The resume point
 
@@ -17,9 +18,9 @@ it elsewhere — multiple copies diverge, and a stale copy is worse than no copy
 
 ## Standing constraints
 
-- **Do not create or amend commits unless the user asks, and never push.** That includes not
-  staging, not tidying this index, and not committing "while you're in there". The user commits
-  and pushes outside these sessions.
+- **Never commit or push.** The user runs all commits and pushes themselves. The agent may
+  stage files and prepare commit messages when asked, but the commit itself, the push, and
+  anything beyond that is the user's.
 - **One branch per phase.** Each phase's work happens on its own branch, named for the phase
   (e.g. `markbook_phase_0`), branched from `master` for Phase 0 and from the previous phase's
   branch after that. Record the working branch in [`01-current-state.md`](01-current-state.md)
