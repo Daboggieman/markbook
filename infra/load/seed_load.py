@@ -34,9 +34,8 @@ def main() -> int:
         "/auth/users",
         json={
             "email": f"load-{tag}@seed.school",
+            "username": f"load_{tag}",
             "password": "Load-Teacher-2026",
-            "first_name": "Load",
-            "last_name": f"Teacher {tag}",
         },
         headers=h,
     )
@@ -47,7 +46,9 @@ def main() -> int:
     r = c.post("/roles", json={"name": f"load-{tag}", "description": "load test"}, headers=h)
     r.raise_for_status()
     role = r.json()
-    r = c.post(f"/roles/{role['id']}/permissions", json={"permission": "scores.enter", "scope": "assigned"}, headers=h)
+    r = c.post(f"/roles/{role['id']}/permissions", json={"permission_codes": ["assessments.view"], "scope_type": "school"}, headers=h)
+    r.raise_for_status()
+    r = c.post(f"/roles/{role['id']}/permissions", json={"permission_codes": ["scores.enter"], "scope_type": "assigned"}, headers=h)
     r.raise_for_status()
     r = c.post(f"/users/{teacher['id']}/roles", json={"role_id": role["id"]}, headers=h)
     r.raise_for_status()
@@ -91,6 +92,7 @@ def main() -> int:
                 "first_name": f"Load{i}",
                 "last_name": f"Student {tag}",
                 "admission_no": f"LOAD-{tag}-{i:04d}",
+                "allow_duplicate": True,  # load scaffolding: unique admission numbers make real duplicates impossible
             },
             headers=h,
         )
@@ -105,12 +107,6 @@ def main() -> int:
         r.raise_for_status()
         enrolments.append(r.json())
     made["enrolment_ids"] = [e["id"] for e in enrolments]
-    # subject_enrolment ids: the enrolment response carries them
-    made["subject_enrolment_ids"] = enrolments[0].get("subject_enrolments") or enrolments[0].get("subjects")
-    if not made["subject_enrolment_ids"]:
-        # fall back: read the enrolment detail
-        r = c.get(f"/enrolments/{enrolments[0]['id']}", headers=h)
-        made["subject_enrolment_ids"] = r.json().get("subject_enrolments")
 
     # teacher assignment
     r = c.post(
@@ -142,6 +138,12 @@ def main() -> int:
     )
     r.raise_for_status()
     made["assessment_id"] = r.json()["id"]
+
+    # the sheet carries one row per student with the subject_enrolment id —
+    # the upsert row key the load test writes against
+    r = c.get(f"/assessments/{made['assessment_id']}/sheet", headers=th)
+    r.raise_for_status()
+    made["subject_enrolment_ids"] = [row["subject_enrolment_id"] for row in r.json()["rows"]]
 
     made["teacher_email"] = f"load-{tag}@seed.school"
     made["teacher_password"] = "Load-Teacher-2026"
