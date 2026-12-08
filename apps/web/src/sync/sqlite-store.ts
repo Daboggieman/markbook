@@ -1,20 +1,18 @@
 /**
- * The SQLite-backed LocalStore (Phase 7, spec §11.1 step 3) — the adapter
- * the Tauri desktop shell runs, over @tauri-apps/plugin-sql.
+ * The SQLCipher-backed LocalStore (Phase 8, spec §11.1 step 3, ADR 006
+ * CLOSED) — the adapter the Tauri desktop shell runs, over the shell's own
+ * `store_execute` / `store_select` commands (a rusqlite connection opened
+ * with the bundled SQLCipher build; the database key lives beside the
+ * database with 0600 permissions until the OS-keychain handoff).
  *
- * Tables (spec §11.1): cache_assessments (the bootstrap scope as one JSON
- * row per assessment), pending_ops (the §11.2 queue; same-cell collapse),
- * meta (the pull cursor, device id, last sync).
+ * Tables (§11.1): cache_assessments (one JSON row per assessment),
+ * pending_ops (the §11.2 queue; same-cell collapse), meta (the pull cursor,
+ * device id, last sync). The Rust side owns the connection and the key; the
+ * TS side owns the schema and the shapes.
  *
- * Encryption at rest: recorded in ADR 006 — the plugin's SQLite build is
- * not SQLCipher; the interim posture is the OS's full-disk encryption plus
- * the minimal cache scope (§13.1's threat-model row stays flagged for the
- * Phase 8 hardening review, where SQLCipher or stronghold lands).
- *
- * All statements are parameterised; the ids are the keys, never user input
- * interpolated.
+ * All statements are parameterised ($1..$n); no user input is interpolated.
  */
-import Database from "@tauri-apps/plugin-sql";
+import { invoke } from "@tauri-apps/api/core";
 
 import type { CachedAssessment, SyncOp } from "./types";
 import { opCellKey } from "./types";
@@ -38,32 +36,40 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 `;
 
-export class SqliteStore implements LocalStore {
-  private constructor(private db: Database) {}
+async function exec(sql: string, params: unknown[] = []): Promise<number> {
+  const r = await invoke<{ rows_affected: number }>("store_execute", { sql, params });
+  return r.rows_affected;
+}
 
-  /** Open (creating the schema on first boot). The caller arms the engine
-   * with the ready store — the async open can't sit in a constructor. */
-  static async open(deviceDbPath = "sqlite:markbook.db"): Promise<SqliteStore> {
-    const db = await Database.load(deviceDbPath);
-    await db.execute(SCHEMA);
-    return new SqliteStore(db);
+async function select<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+  return invoke<T[]>("store_select", { sql, params });
+}
+
+export class SqliteStore implements LocalStore {
+  private constructor() {}
+
+  /** Open (creating the schema on first boot). The shell opens the
+   * SQLCipher connection at setup; this call only ensures the schema. */
+  static async open(): Promise<SqliteStore> {
+    await exec(SCHEMA); // multiple statements in one call: rusqlite executes sequentially
+    return new SqliteStore();
   }
 
   async saveBootstrap(deviceId: string | null, assessments: CachedAssessment[]): Promise<void> {
     // wholesale replace (the same contract as MemoryStore): the server's
     // scope is the truth
-    await this.db.execute("DELETE FROM cache_assessments");
+    await exec("DELETE FROM cache_assessments");
     for (const a of assessments) {
-      await this.db.execute(
-        "INSERT INTO cache_assessments (assessment_id, payload) VALUES ($1, $2)",
-        [a.assessment_id, JSON.stringify(a)],
-      );
+      await exec("INSERT INTO cache_assessments (assessment_id, payload) VALUES ($1, $2)", [
+        a.assessment_id,
+        JSON.stringify(a),
+      ]);
     }
     if (deviceId) await this.setMeta("device_id", deviceId);
   }
 
   async getAssessments(): Promise<CachedAssessment[]> {
-    const rows = await this.db.select<{ payload: string }[]>(
+    const rows = await select<{ payload: string }>(
       "SELECT payload FROM cache_assessments",
     );
     return rows.map((r) => JSON.parse(r.payload) as CachedAssessment);
@@ -71,17 +77,15 @@ export class SqliteStore implements LocalStore {
 
   async queueOp(op: SyncOp): Promise<void> {
     // §11.2 collapse: an existing op for the same cell is replaced
-    await this.db.execute("DELETE FROM pending_ops WHERE cell_key = $1", [
-      opCellKey(op),
-    ]);
-    await this.db.execute(
+    await exec("DELETE FROM pending_ops WHERE cell_key = $1", [opCellKey(op)]);
+    await exec(
       "INSERT INTO pending_ops (idempotency_key, cell_key, payload, queued_at) VALUES ($1, $2, $3, $4)",
       [op.idempotency_key, opCellKey(op), JSON.stringify(op), new Date().toISOString()],
     );
   }
 
   async pendingOps(): Promise<SyncOp[]> {
-    const rows = await this.db.select<{ payload: string }[]>(
+    const rows = await select<{ payload: string }>(
       "SELECT payload FROM pending_ops ORDER BY queued_at, idempotency_key",
     );
     return rows.map((r) => JSON.parse(r.payload) as SyncOp);
@@ -89,12 +93,12 @@ export class SqliteStore implements LocalStore {
 
   async removeOps(idempotencyKeys: string[]): Promise<void> {
     for (const key of idempotencyKeys) {
-      await this.db.execute("DELETE FROM pending_ops WHERE idempotency_key = $1", [key]);
+      await exec("DELETE FROM pending_ops WHERE idempotency_key = $1", [key]);
     }
   }
 
   async getMeta(key: string): Promise<string | null> {
-    const rows = await this.db.select<{ value: string }[]>(
+    const rows = await select<{ value: string | null }>(
       "SELECT value FROM meta WHERE key = $1",
       [key],
     );
@@ -102,7 +106,7 @@ export class SqliteStore implements LocalStore {
   }
 
   async setMeta(key: string, value: string): Promise<void> {
-    await this.db.execute(
+    await exec(
       "INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       [key, value],
     );
@@ -110,9 +114,9 @@ export class SqliteStore implements LocalStore {
 
   async wipe(): Promise<void> {
     // §11.1 step 4: cache, queue, meta — the device's data outlives nothing
-    await this.db.execute("DELETE FROM cache_assessments");
-    await this.db.execute("DELETE FROM pending_ops");
-    await this.db.execute("DELETE FROM meta");
+    await exec("DELETE FROM cache_assessments");
+    await exec("DELETE FROM pending_ops");
+    await exec("DELETE FROM meta");
   }
 
   async getDeviceId(): Promise<string | null> {

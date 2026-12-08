@@ -1,0 +1,102 @@
+# Markbook production compose — the pilot posture (stage 0, spec §15).
+# TLS terminates in front (a cloud LB or Caddy). Never run the dev compose
+# against this file; .env.prod carries the real values and is gitignored.
+#
+# Files: infra/api.Dockerfile / infra/worker.Dockerfile build BOTH images
+# (one image, two entrypoints). Migrations run as a RELEASE STEP (`run --rm
+# migrate`) before new instances take traffic — never at container start.
+
+services:
+  api:
+    image: markbook/api:${TAG:-latest}
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+    command: >
+      uvicorn app.main:app --host 0.0.0.0 --port 8000 --app-dir /app/src
+      --workers 4 --proxy-headers --forwarded-allow-ips "*"
+    env_file: .env.prod
+    environment:
+      MARKBOOK_ENVIRONMENT: prod
+      MARKBOOK_LOG_FORMAT: json
+      # Pool sizing per the load test (2026-12-08): 4 workers × (10+10) = 80
+      # connections max, under postgres's default 100. Scale the DATABASE
+      # limit first, then the instances.
+      MARKBOOK_DB_POOL_SIZE: "10"
+      MARKBOOK_DB_MAX_OVERFLOW: "10"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  worker:
+    image: markbook/api:${TAG:-latest}
+    build:
+      context: ..
+      dockerfile: infra/worker.Dockerfile
+    command: python /app/worker/worker.py
+    env_file: .env.prod
+    environment:
+      MARKBOOK_ENVIRONMENT: prod
+      MARKBOOK_LOG_FORMAT: json
+      MARKBOOK_DB_POOL_SIZE: "5"
+      MARKBOOK_DB_MAX_OVERFLOW: "5"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  migrate:
+    image: markbook/api:${TAG:-latest}
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+    env_file: .env.prod
+    environment:
+      # migrations NEVER run as the app role (spec §5)
+      MARKBOOK_DATABASE_URL: ${MARKBOOK_DATABASE_MIGRATION_URL}
+    profiles: ["tools"]
+    command: alembic -c /app/apps/api/migrations/alembic.ini upgrade head
+    restart: "no"
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: markbook_app
+      POSTGRES_PASSWORD: ${MARKBOOK_APP_DB_PASSWORD}
+      POSTGRES_DB: markbook
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U markbook_app"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    # The DB is NOT exposed to the host in prod; only the app network reaches it.
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

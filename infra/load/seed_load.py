@@ -9,6 +9,7 @@ Usage (API on :8001, dev stack up):
 """
 
 import json
+import os
 import sys
 from uuid import uuid4
 
@@ -85,7 +86,8 @@ def main() -> int:
 
     enrolments = []
     students = []
-    for i in range(150):
+    count = int(os.environ.get("SEED_STUDENTS", "1500"))
+    for i in range(count):
         r = c.post(
             "/students",
             json={

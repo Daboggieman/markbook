@@ -7,8 +7,11 @@ write→verify round-trip against real Postgres lives in the DB tests
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from uuid import uuid4
+
+import pytest
 
 from app.audit.service import canonical_json, compute_chain_hash
 
@@ -67,3 +70,51 @@ def test_tampering_first_event_breaks_the_chain() -> None:
     e1_forged = {**e1, "action": "tampered"}
     h1_forged = compute_chain_hash(None, e1_forged)
     assert compute_chain_hash(h1_forged, e2) != h2_stored
+
+
+async def test_concurrent_writes_do_not_fork_the_chain() -> None:
+    """The load test (Phase 8) found the fork: two concurrent writes both read
+    the same chain head. The per-school advisory lock in _last_stored_hash
+    serializes appends; this test drives writes through two sessions and
+    verifies the chain afterwards."""
+    import asyncio
+    from uuid import uuid4
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.platform.config import Settings
+    from app.platform.db import set_tenant_context
+    from app.access.service import Actor
+
+    # the RLS db tests' fixture pattern: a throwaway postgres via testcontainers
+    pytest.importorskip("testcontainers")
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:17-alpine", username="test", password="test") as pg:
+        raw = pg.get_connection_url().replace("psycopg2", "psycopg")
+        engine = create_async_engine(raw, pool_size=10, max_overflow=5)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with engine.begin() as conn:
+            await conn.execute(text("CREATE TABLE audit_events (id uuid primary key, school_id uuid, at timestamptz, actor_id uuid, actor_ip inet, action text, entity_type text, entity_id uuid, before jsonb, after jsonb, reason text, request_id text, prev_hash bytea, hash bytea)"))
+        school = uuid4()
+
+        async def write_one(i: int) -> None:
+            async with maker() as s:
+                async with s.begin():
+                    await set_tenant_context(s, str(school))
+                    actor = Actor(user_id=uuid4(), school_id=school, token_version=1, session_id=uuid4(), is_super_admin=False)
+                    from app.audit.service import AuditService
+
+                    svc = AuditService(s, actor)
+                    await svc.write("test.action", entity_type="test", after={"i": i})
+
+        await asyncio.gather(*(write_one(i) for i in range(12)))
+
+        async with maker() as s:
+            from app.audit.service import AuditService
+
+            svc = AuditService(s, Actor(user_id=uuid4(), school_id=school, token_version=1, session_id=uuid4(), is_super_admin=False))
+            ok, errors = await svc.verify_chain(school)
+        assert ok, errors
+        await engine.dispose()

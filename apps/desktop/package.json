@@ -12,7 +12,6 @@
   "dependencies": {
     "@markbook/api-client": "*",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-sql": "^2.7.0",
     "openapi-fetch": "^0.14.0"
   },
   "devDependencies": {
