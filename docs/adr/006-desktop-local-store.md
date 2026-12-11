@@ -1,5 +1,8 @@
 # ADR 006: Desktop local store — SQLite now, at-rest encryption flagged
 
+Status: **superseded by ADR 007** (2026-12-08: the Phase 8 hardening review
+closed the gap with a bundled SQLCipher build in our own crate; the
+`LocalStore` seam this ADR kept open is what made the swap a one-file change)
 Date: 2026-12-04
 Decides: spec §11.1 step 3 ("SQLite file encrypted at rest — SQLCipher or an
 OS-keychain-wrapped key")

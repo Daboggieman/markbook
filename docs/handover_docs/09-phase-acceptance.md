@@ -312,7 +312,20 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 - Load targets met (500 concurrent teachers; 1,500-student term processing)
 - Pilot checklist signed off
 
-| Pilot checklist | — | — |
+| Criterion | Verified | Command + result |
+| --- | --- | --- |
+| Security review | ✅ 2026-12-08 | The full STRIDE walk + §13.1 controls audit in [`docs/threat-model.md`](../threat-model.md) — **6 gaps found and closed in code**: security-headers middleware, configurable CORS (`MARKBOOK_CORS_ORIGINS`), per-user rate limiting (600/5-min default + 60/5-min sensitive tier, Redis-backed, tested unit + over HTTP), CSV import ceiling (2 MB), Tauri CSP (was `null`), CI hardening (mypy whole-app, pip-audit, npm audit, a web job, a REAL OpenAPI breakage gate replacing the Phase-1 stub). **The review also exposed 2 latent correctness bugs, both fixed**: `verify_chain` never worked (it omitted `actor_ip` from the hashed dict — every event failed verification, latent since Phase 5), and concurrent writes forked the audit hash chain (fixed with a per-school `pg_advisory_xact_lock` + a concurrency regression test). ADR 006's at-rest gap CLOSED (ADR 007: bundled SQLCipher, encryption proven by a Rust test). Full suite: 268 passed |
+| Restore drill | ✅ 2026-12-04 | `infra/runbooks/restore-from-backup.md` — dump 415 KB → restore into a fresh postgres:17 container: **1.94 s, rc=0, `--exit-on-error`**, alembic_version at head, row counts match. **RTO ≈ 10 s** (dev-scale), RPO ≤ 24 h (daily-full) / near-zero (PITR) |
+| Load targets | ⚠️ partial — re-run on staging hardware before signing | `infra/load/RESULTS.md`: k6 rigged end-to-end (seeder through the real API, stateless insert-path script, runner). The write path is CLEAN under load (zero torn rows, conflicts handled correctly, ~60–100 ms per request) but the 2-core dev machine CPU-saturates at ~25 write-rps — the 500-teacher shape needs the spec's stage-1 instances + a multi-core runner |
+| Pilot checklist | ⏸ signed off last | [`10-pilot-rollout-plan.md`](10-pilot-rollout-plan.md) — the gates, the rollout steps, the abort criteria; the user signs |
+
+#### Phase 8 notes and deviations (2026-12-08)
+
+- **The load test found real bugs, which is its job**: the audit-chain fork + the never-working verify_chain (above), plus the pool-sizing evidence that produced the prod compose's pool math.
+- **Deployment**: `infra/compose.prod.yml` (validated) + `infra/DEPLOYMENT.md` — one image, api/worker entrypoints, migrations as a release step, TLS in front, pool budgets under the DB limit.
+- **Runbooks**: the five §15 runbooks live in `infra/runbooks/` (restore, rotate-secrets, revoke-account-or-device, rerun-failed-job, roll-back-release).
+- **Known open items**: the metrics endpoint (the observability row) lands with the staging soak; `retention.cleanup` waits on the school's written policy; pre-commit secret scanning + container-image scanning are staging gates.
+- **2026-12-09, post-close hygiene**: both project repos' git histories were rewritten to remove Claude co-author trailers (the user's requirement); all branch tips verified clean against the live remotes. Historical PR commits (GitHub's read-only `refs/pull/*`) keep their original trailers — they don't feed the contributors graph.
 
 ---
 
