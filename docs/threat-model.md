@@ -44,7 +44,7 @@ encryption at rest, ADR 006 — close or re-affirm before the pilot).
 | Student data in logs | Allowlist scrubber drops password/token/PII keys from every structured log line | `platform/logging.py` | ✅ |
 | Cross-tenant reads | RLS on every table + the tenant context set per transaction; RLS tests per phase | `platform/db.py`, `tests/security/` | ✅ |
 | Unauthorised downloads | Scoped `authorize` per document kind; signed short-lived URLs from the storage seam | `documents/storage.py presigned_get` | ✅ |
-| Lost laptop with cached desktop data | Device revocation wipes the store on first contact; minimal cache scope (§11.1); **encryption at rest: SQLite without SQLCipher today — ADR 006, the accepted risk** | `apps/web/src/sync/engine.ts`, ADR 006 | ⚠️ accepted |
+| Lost laptop with cached desktop data | Device revocation wipes the store on first contact; minimal cache scope (§11.1); **encryption at rest: SQLCipher via the bundled build (ADR 007, closed 2026-12-08 — the file is unreadable without the key, proven by a Rust test; the residual risk = the key file's storage until the OS-keychain handoff)** | `src-tauri/tests/store_test.rs`, ADR 007 | ✅ (keychain handoff = the follow-up) |
 | Desktop XSS exfiltrates the session | Tauri CSP set (`default-src 'self'`; connect-src limited to the API origins); the session lives in the shell, not localStorage on a random origin | `tauri.conf.json` | ✅ (hardened this phase) |
 
 ### Denial of service
