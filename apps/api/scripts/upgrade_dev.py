@@ -23,8 +23,10 @@ def _migration_url() -> str:
     env = Path(__file__).parents[1] / ".env"
     for line in env.read_text(encoding="utf-8").splitlines():
         line = line.strip()
-        if line and not line.startswith("#") and line.partition("=")[0].strip() == (
-            "MARKBOOK_DATABASE_MIGRATION_URL"
+        if (
+            line
+            and not line.startswith("#")
+            and line.partition("=")[0].strip() == ("MARKBOOK_DATABASE_MIGRATION_URL")
         ):
             return line.partition("=")[2].strip()
     raise SystemExit("MARKBOOK_DATABASE_MIGRATION_URL not set and not found in .env")

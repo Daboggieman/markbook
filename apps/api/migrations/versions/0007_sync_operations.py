@@ -54,8 +54,7 @@ def upgrade() -> None:
     )
     op.execute("CREATE INDEX ix_sync_operations_school_id ON sync_operations (school_id)")
     op.execute(
-        "CREATE INDEX ix_sync_operations_school_device "
-        "ON sync_operations (school_id, device_id)"
+        "CREATE INDEX ix_sync_operations_school_device ON sync_operations (school_id, device_id)"
     )
 
     op.execute("ALTER TABLE sync_operations ENABLE ROW LEVEL SECURITY")

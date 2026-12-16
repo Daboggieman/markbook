@@ -176,7 +176,8 @@ class ImportScoresRequest(BaseModel):
     """CSV text: header `subject_enrolment_id,component_key,status,value`
     (value only on entered rows). The worker validates row by row."""
 
-    csv: Annotated[str, Field(min_length=1, max_length=2_000_000)]  # ~2 MB ceiling: an import is a term's grid, not a data warehouse
+    # ~2 MB ceiling: an import is a term's grid, not a data warehouse.
+    csv: Annotated[str, Field(min_length=1, max_length=2_000_000)]
 
 
 class JobResponse(BaseModel):

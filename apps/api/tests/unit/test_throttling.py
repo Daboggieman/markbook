@@ -7,6 +7,7 @@ an in-memory fake; the contract under test is the counter logic, not Redis.
 import pytest
 
 from app.platform import throttling
+from app.platform.config import Settings
 from app.platform.errors import RATE_LIMITED, ProblemError
 
 
@@ -75,8 +76,6 @@ async def test_check_passes_when_ip_absent(fake_redis) -> None:
 # --- Per-user request budgets (Phase 8, spec §13.1) --------------------------
 # The suite's conftest disables the limiter via env (0); these tests build
 # their own Settings instances so real limits are exercised regardless.
-
-from app.platform.config import Settings
 
 
 async def test_user_rate_limit_passes_under_limit(fake_redis: FakeRedis, monkeypatch) -> None:

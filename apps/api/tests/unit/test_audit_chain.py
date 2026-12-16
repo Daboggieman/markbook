@@ -7,7 +7,6 @@ write→verify round-trip against real Postgres lives in the DB tests
 
 import hashlib
 import json
-import os
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -83,9 +82,8 @@ async def test_concurrent_writes_do_not_fork_the_chain() -> None:
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from app.platform.config import Settings
-    from app.platform.db import set_tenant_context
     from app.access.service import Actor
+    from app.platform.db import set_tenant_context
 
     # the RLS db tests' fixture pattern: a throwaway postgres via testcontainers
     pytest.importorskip("testcontainers")
@@ -96,14 +94,27 @@ async def test_concurrent_writes_do_not_fork_the_chain() -> None:
         engine = create_async_engine(raw, pool_size=10, max_overflow=5)
         maker = async_sessionmaker(engine, expire_on_commit=False)
         async with engine.begin() as conn:
-            await conn.execute(text("CREATE TABLE audit_events (id uuid primary key, school_id uuid, at timestamptz, actor_id uuid, actor_ip inet, action text, entity_type text, entity_id uuid, before jsonb, after jsonb, reason text, request_id text, prev_hash bytea, hash bytea)"))
+            await conn.execute(
+                text(
+                    "CREATE TABLE audit_events (id uuid primary key, school_id uuid, "
+                    "at timestamptz, actor_id uuid, actor_ip inet, action text, "
+                    "entity_type text, entity_id uuid, before jsonb, after jsonb, "
+                    "reason text, request_id text, prev_hash bytea, hash bytea)"
+                )
+            )
         school = uuid4()
 
         async def write_one(i: int) -> None:
             async with maker() as s:
                 async with s.begin():
                     await set_tenant_context(s, str(school))
-                    actor = Actor(user_id=uuid4(), school_id=school, token_version=1, session_id=uuid4(), is_super_admin=False)
+                    actor = Actor(
+                        user_id=uuid4(),
+                        school_id=school,
+                        token_version=1,
+                        session_id=uuid4(),
+                        is_super_admin=False,
+                    )
                     from app.audit.service import AuditService
 
                     svc = AuditService(s, actor)
@@ -114,7 +125,16 @@ async def test_concurrent_writes_do_not_fork_the_chain() -> None:
         async with maker() as s:
             from app.audit.service import AuditService
 
-            svc = AuditService(s, Actor(user_id=uuid4(), school_id=school, token_version=1, session_id=uuid4(), is_super_admin=False))
+            svc = AuditService(
+                s,
+                Actor(
+                    user_id=uuid4(),
+                    school_id=school,
+                    token_version=1,
+                    session_id=uuid4(),
+                    is_super_admin=False,
+                ),
+            )
             ok, errors = await svc.verify_chain(school)
         assert ok, errors
         await engine.dispose()

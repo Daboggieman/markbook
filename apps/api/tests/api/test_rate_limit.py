@@ -16,8 +16,8 @@ from app.identity.tokens import create_access_token
 
 @pytest.fixture
 async def client(monkeypatch):
-    from app.platform.config import Settings
     from app.platform import throttling
+    from app.platform.config import Settings
 
     # Real limits, small enough to hit in three calls; the conftest's 0s
     # (suite-wide disable) are overridden per-test here.

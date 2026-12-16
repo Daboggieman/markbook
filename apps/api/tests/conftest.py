@@ -6,6 +6,11 @@ Migrations run against a clean database, so `alembic upgrade head` is proven
 with every DB test run.
 """
 
+# The suite makes thousands of authenticated calls; the per-user request
+# budget (Phase 8) would 429 them. 0 disables the limiter (documented
+# escape hatch); limiter behavior is tested in tests/unit/test_throttling.py
+# and tests/api/test_rate_limit.py with their own settings.
+import os
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from pathlib import Path
@@ -14,12 +19,6 @@ from uuid import UUID
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-# The suite makes thousands of authenticated calls; the per-user request
-# budget (Phase 8) would 429 them. 0 disables the limiter (documented
-# escape hatch); limiter behavior is tested in tests/unit/test_throttling.py
-# and tests/api/test_rate_limit.py with their own settings.
-import os
 
 os.environ.setdefault("MARKBOOK_USER_RATE_LIMIT_PER_WINDOW", "0")
 os.environ.setdefault("MARKBOOK_SENSITIVE_RATE_LIMIT_PER_WINDOW", "0")

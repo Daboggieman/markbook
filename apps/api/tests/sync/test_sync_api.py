@@ -372,9 +372,7 @@ class TestDeviceLifecycle:
         async with w.maker() as s:
             row = (
                 await s.execute(
-                    text(
-                        "SELECT revoked_at, device_key IS NOT NULL FROM devices WHERE id = :d"
-                    ),
+                    text("SELECT revoked_at, device_key IS NOT NULL FROM devices WHERE id = :d"),
                     {"d": UUID(body["device_id"])},
                 )
             ).one()
