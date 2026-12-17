@@ -20,11 +20,14 @@ fn db_file_is_encrypted_at_rest() {
 
     {
         let conn = open_with_key(&path, key).expect("open with key");
-        conn.execute(
-            "CREATE TABLE t (x TEXT); INSERT INTO t VALUES ('secret-student-name')",
-            [],
-        )
-        .expect("write");
+        // NOTE: rusqlite's Connection::execute steps only the FIRST statement
+        // of a multi-statement string — so CREATE and INSERT must be separate
+        // calls, or the row never lands and the read-back below fails with
+        // QueryReturnedNoRows.
+        conn.execute("CREATE TABLE t (x TEXT)", [])
+            .expect("create");
+        conn.execute("INSERT INTO t VALUES ('secret-student-name')", [])
+            .expect("insert");
     }
 
     // 1. the file on disk must NOT contain the plaintext

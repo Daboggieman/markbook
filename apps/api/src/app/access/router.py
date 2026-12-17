@@ -173,11 +173,11 @@ async def assign_role_to_user(
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, object]:
     """Grant a role to a user. Super-admin roles additionally need roles.manage."""
-    from app.identity.repository import IdentityRepository
+    from app.identity.service import IdentityService
 
     repo = AccessRepository(session)
     role = await _school_role(repo, body.role_id, actor.school_id)
-    user = await IdentityRepository(session).get_user_by_id(user_id)
+    user = await IdentityService(session).get_user(user_id)
     if user is None or user.school_id != actor.school_id:
         raise ProblemError(NOT_FOUND, "User not found", status=404)
     if role.is_super_admin:

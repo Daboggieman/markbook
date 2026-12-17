@@ -239,6 +239,13 @@ class IdentityService:
 
     # ---- profile ------------------------------------------------------------
 
+    async def get_user(self, user_id: uuid.UUID) -> User | None:
+        """The raw user row, or None. Public seam for other modules that need
+        a user's existence/school without profile's grant loading (the access
+        router uses this; reaching identity.repository directly is a forbidden
+        cross-module edge — contracts.ini)."""
+        return await self._repo.get_user_by_id(user_id)
+
     async def profile(self, user_id: uuid.UUID) -> UserProfileResponse:
         """The signed-in user with their effective permissions (Phase 6).
 
