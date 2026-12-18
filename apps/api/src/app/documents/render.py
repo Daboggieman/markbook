@@ -11,6 +11,7 @@ concern (ADR 005: design changes are a deploy, not a migration).
 """
 
 from decimal import Decimal
+from html import escape
 from typing import Any
 
 from app.platform.logging import get_logger
@@ -35,6 +36,15 @@ def _fmt(value: Decimal | None) -> str:
     return "—" if value is None else str(value)
 
 
+def _esc(value: object) -> str:
+    """Escape a user-supplied value for safe interpolation into HTML.
+
+    School/student/subject/term names and assessment labels are user data; an
+    ampersand ('Smith & Jones'), a '<' or a quote would otherwise break the
+    generated HTML (WeasyPrint may fail to parse it or swallow the text)."""
+    return escape("" if value is None else str(value))
+
+
 def render_result_document_html(
     *,
     kind: str,
@@ -50,8 +60,8 @@ def render_result_document_html(
     """
     title = "Report Card" if kind == "report_card" else "Transcript"
     body_rows = "\n".join(
-        f"<tr><td>{r['assessment_label']}</td><td>{_fmt(r['total'])}</td>"
-        f"<td>{r['grade'] or '—'}</td>"
+        f"<tr><td>{_esc(r['assessment_label'])}</td><td>{_fmt(r['total'])}</td>"
+        f"<td>{_esc(r['grade']) if r['grade'] is not None else '—'}</td>"
         f"<td>{r['position'] if r['position'] is not None else '—'}</td>"
         f"<td>{', '.join(r['flags']) or ''}</td></tr>"
         for r in rows
@@ -67,10 +77,10 @@ th, td {{ border: 1px solid #444; padding: 6px 10px; text-align: left; }}
 th {{ background: #eee; }}
 </style></head>
 <body>
-<h1>{school_name} — {title}</h1>
-<p><strong>Student:</strong> {student_name}<br>
-<strong>Subject:</strong> {subject_name}<br>
-<strong>Term:</strong> {term_name}</p>
+<h1>{_esc(school_name)} — {title}</h1>
+<p><strong>Student:</strong> {_esc(student_name)}<br>
+<strong>Subject:</strong> {_esc(subject_name)}<br>
+<strong>Term:</strong> {_esc(term_name)}</p>
 <table>
 <thead><tr><th>Assessment</th><th>Total</th><th>Grade</th><th>Position</th><th>Flags</th></tr></thead>
 <tbody>

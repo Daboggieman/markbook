@@ -238,7 +238,7 @@ the fixes the live run required are in [`09-phase-acceptance.md`](09-phase-accep
 | Authorization engine + `require()` dependency | ✅ Built | `access/service.py`, `access/dependency.py` |
 | Route-coverage guard (`@public` marker) | ✅ Built + tested | `test_route_coverage.py` |
 | Login throttling + lockout (Redis) | ✅ Built | `platform/throttling.py`, 6 unit tests pass |
-| Refresh rotation + reuse detection | ✅ Built | `service.py`; reuse revokes session family, bumps token_version |
+| Refresh rotation + reuse detection | ✅ Built + tested | `service.py`; reuse revokes session family, bumps token_version; real replay detection via `sessions.previous_refresh_token_hash` (migration `0008`), pinned by `tests/unit/test_refresh_reuse.py` |
 | MFA (TOTP setup/verify) | ✅ Built | `identity/router.py` endpoints |
 | Super Admin protections (API + DB trigger) | ✅ Built | `service.py` guard + `protect_super_admin()` trigger in `0002` |
 | Audit service with SHA-256 hash chain | ✅ Built | `audit/service.py`; 6 unit tests pass |

@@ -1,8 +1,13 @@
-"""Login throttling — Redis-backed counters with exponential backoff (spec §7.1).
+"""Login throttling — Redis-backed counters (spec §7.1).
 
-Counters live per (email, IP) and per IP. Each failure increments the counter;
-a success resets both. The module reuses the platform Redis client from
-idempotency so there is exactly one connection pool per process.
+Counters live per (email, IP) and per IP. Each failure increments a counter;
+a success resets both. The counter's TTL is set on the FIRST failure and is
+FIXED thereafter (the lockout window measured from the first failure) — it
+does not lengthen with each subsequent failure. A lockout attempt is
+rejected up front by `check_login_throttle` (before any increment), so the
+counter cannot be armed higher by hammering the locked account; it simply
+expires after `window` seconds. The module reuses the platform Redis client
+from idempotency so there is exactly one connection pool per process.
 """
 
 from time import time
@@ -49,16 +54,18 @@ async def check_login_throttle(*, email: str, ip: str | None) -> None:
 
 
 async def record_login_failure(*, email: str, ip: str | None) -> None:
-    """Increment both counters with exponential-backoff windows."""
+    """Increment both counters; arm the lockout TTL on the first failure.
+
+    The TTL is fixed at `window` seconds from the FIRST failure (see module
+    docstring): repeat failures inside the window keep the count but do not
+    extend the expiry, so the locked-out attempt window never grows and never
+    shrinks with continued hammering — it simply expires after `window`."""
     settings = get_settings()
     redis = get_redis()
 
     failures = await redis.incr(_email_key(email))
-    # Exponential backoff: window doubles with each failure past the limit.
-    backoff_factor = 2 ** max(0, failures - settings.login_max_failures)
-    ttl = settings.login_throttle_window_seconds * backoff_factor
     if failures == 1:
-        await redis.expire(_email_key(email), ttl)
+        await redis.expire(_email_key(email), settings.login_throttle_window_seconds)
 
     if ip:
         ip_failures = await redis.incr(_ip_key(ip))

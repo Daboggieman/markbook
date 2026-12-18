@@ -268,6 +268,19 @@ class AcademicService:
         await self.get_session(school_id, data.from_session_id)
         await self.get_session(school_id, data.to_session_id)
 
+        # One decision per student: a duplicate entry with a DIFFERENT target
+        # session would create two live enrolments (the partial unique index
+        # only bounds same-session duplicates) and two promotion records.
+        seen: set[UUID] = set()
+        for d in data.decisions:
+            if d.student_id in seen:
+                raise ProblemError(
+                    INVALID_STATE_TRANSITION,
+                    "duplicate student in promotion decisions",
+                    status=409,
+                )
+            seen.add(d.student_id)
+
         # Promotion order for auto-advance: level ordinal, then class ordinal.
         sequence = await self._repo.list_classes(school_id)
         position = {c.id: i for i, c in enumerate(sequence)}

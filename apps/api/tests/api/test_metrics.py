@@ -110,7 +110,7 @@ def test_sync_conflict_counter_is_monotonic() -> None:
     metrics.record_sync_conflict()
     metrics.record_sync_conflict()
     body = metrics.render().decode()
-    lines = [l for l in body.splitlines() if l.startswith("markbook_sync_conflicts_total ")]
+    lines = [ln for ln in body.splitlines() if ln.startswith("markbook_sync_conflicts_total ")]
     assert len(lines) == 1
     assert float(lines[0].split()[-1]) == before + 2
 
@@ -120,7 +120,6 @@ def _route_coverage_is_healthy() -> None:
     token), or the route-coverage guard would fail the build. This is really
     the guard's job; the assertion here documents the requirement."""
     from app.access.dependency import _PUBLIC_ATTR  # noqa: PLC2701
-
     from app.main import create_app
 
     app = create_app()

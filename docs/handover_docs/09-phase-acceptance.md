@@ -357,6 +357,44 @@ gate against the live stack and found + fixed **4 latent defects**, all on
    was always correct (v2 rows minted with the right reason, job succeeded).
    Widened the poll to 120 s with a comment.
 
+5. **Refresh-token reuse detection never fired — a stolen rotated session
+   stayed alive** (the most serious finding of the 2026-12-18 whole-project
+   review). The security notes promise "a **rotated** token presented again
+   → the whole session family is revoked, not just the token"
+   (07-security-notes.md), and the code's own docstrings/`FOR UPDATE` comment
+   claim it. It was dead code, two ways:
+   - **Detection**: rotation **overwrote** `refresh_token_hash`, discarding
+     the old hash. A thief who beat the owner to a refresh took the live
+     session; the owner's stale token later matched **no** row →
+     `INVALID_REFRESH`, family never revoked, and the owner's re-login
+     created a *new* session without revoking the thief's.
+   - **Persistence**: every reuse branch raised `ProblemError`, and the
+     `/refresh` router commits only on the success path — so even the
+     revocations that *did* fire were rolled back with the error.
+   Fixed: migration `0008` adds `sessions.previous_refresh_token_hash`;
+   rotation carries the old hash forward; a presented token matching the
+   previous hash resolves as reuse → family revoked + `token_version` bumped;
+   the service commits the revocation itself before raising (so it survives
+   the error). Verified: `tests/unit/test_refresh_reuse.py` (4 tests) covers
+   the canary carry, the replay revoke, the version bump, and persistence
+   after the raise; a two-session race probe shows the same token resolves
+   deterministically to exactly one rotation + one `REFRESH_REUSED` (no
+   double-200). The spec (§7.1, security notes) contract — "treat any reuse
+   response as 'log in again from scratch'" — now actually holds.
+6. **Sync idempotency replay race — documented, not changed** (review
+   finding, 2026-12-18). `SyncService._push_one` reads the op's
+   `idempotency_key` before acting; two simultaneous pushes of the same key
+   both miss, both apply, and the second `_settle` INSERT hits the
+   `idempotency_key` UNIQUE → a 500 instead of §11.3's "clean duplicate".
+   Data is never corrupted (the UNIQUE is the safe backstop; the score write
+   itself is serialized by the assessment FOR UPDATE fix), and the client's
+   retry-after-5xx then replays cleanly, so the blast is a transient error
+   on a same-key race. The deterministic concurrent-replay fix would have to
+   move `_settle` off the outer transaction or trap the IntegrityError
+   inside a savepoint, against the deliberate savepoint/outer-commit
+   structure; left as a documented edge for the pilot (keys are per-op
+   client-generated, so the race needs two devices same-key simultaneously).
+
 Measured after the fixes: **API suite 268 passed** (testcontainers, Docker
 socket env), **web vitest 51/51**, **Playwright E2E 4/4** (the full §16 walk),
 **web build green**, **ruff clean**, **ruff format clean (122 files)**,

@@ -243,6 +243,39 @@ async def test_second_live_enrolment_conflicts(maker: async_sessionmaker) -> Non
         assert exc_info.value.code == CONFLICT
 
 
+async def test_duplicate_student_decision_rejected(maker: async_sessionmaker) -> None:
+    """One decision per student in a promotion run.
+
+    A duplicate entry with a different target session would create two live
+    enrolments (the partial unique index only bounds same-session
+    duplicates), so the service refuses the malformed request up front.
+    """
+    school, ids, student, decider = await _enrolled_student(maker)
+
+    def decision(decision="promote", to_session_id=None) -> PromotionDecision:
+        return PromotionDecision(
+            student_id=student.id,
+            decision=decision,
+            to_session_id=to_session_id,
+        )
+
+    async with maker() as session:
+        svc = AcademicService(session)
+        with pytest.raises(ProblemError) as exc_info:
+            await svc.run_promotion(
+                school,
+                _run_request(
+                    ids,
+                    decision(),
+                    # a distinct to_session for the SAME student: the unique
+                    # index would not catch this without the duplicate guard
+                    decision(to_session_id=ids["to_session_id"]),
+                ),
+                decided_by=decider,
+            )
+        assert exc_info.value.status == 409
+
+
 async def test_enrol_creates_subject_enrolments(maker: async_sessionmaker) -> None:
     school, ids, _student, _decider = await _enrolled_student(maker)
     newbie = await _seed.seed_student(maker, school, first_name="Obi", last_name="Nwachukwu")
