@@ -431,6 +431,69 @@ class TestScoreEntry:
         assert replay.status_code == 409
         assert replay.json()["code"] == "VERSION_CONFLICT"
 
+    async def test_concurrent_same_base_version_not_lost(self, world) -> None:
+        """The Phase 8 review found a lost-update race: the base_version check
+        compared in application code with no row lock, so two concurrent writes
+        to the SAME cell with the SAME base_version both passed and the second
+        silently overwrote the first (spec §6.4: a stale base raises
+        VERSION_CONFLICT — under concurrency it silently didn't).
+
+        The fix locks the assessment row for the score-write path (SELECT FOR
+        UPDATE), so concurrent writes serialize: exactly one succeeds, the
+        other re-reads the bumped version and answers 409 VERSION_CONFLICT.
+        """
+        import asyncio
+
+        first = await world.client.put(
+            f"/api/v1/assessments/{world.assessment_id}/scores",
+            json={"rows": [_cell(world.se_ids[0], "Exam", "entered", "40.00")]},
+            headers=world.auth(world.admin_token),
+        )
+        assert first.status_code == 200
+        version = first.json()[0]["version"]
+
+        async def hammer(value: str) -> tuple[int, dict]:
+            r = await world.client.put(
+                f"/api/v1/assessments/{world.assessment_id}/scores",
+                json={
+                    "rows": [
+                        _cell(world.se_ids[0], "Exam", "entered", value, base_version=version)
+                    ]
+                },
+                headers=world.auth(world.admin_token),
+            )
+            return r.status_code, r.json()
+
+        results = await asyncio.gather(hammer("41.00"), hammer("42.00"))
+        codes = [c for c, _ in results]
+        # exactly one write landed; the other got the 409
+        assert sorted(codes) == [200, 409], f"expected one winner one conflict, got {codes}"
+        conflict = next(body for c, body in results if c == 409)
+        assert conflict["code"] == "VERSION_CONFLICT"
+
+    async def test_concurrent_different_cells_both_apply(self, world) -> None:
+        """The other half of §6.4: two teachers editing DIFFERENT cells of one
+        sheet must never conflict. The assessment lock serialises, and because
+        they touch different cells, both writes apply (no false 409)."""
+        import asyncio
+
+        def hammer(se_id, value: str):
+            async def _run() -> tuple[int, dict]:
+                r = await world.client.put(
+                    f"/api/v1/assessments/{world.assessment_id}/scores",
+                    json={"rows": [_cell(se_id, "CA1", "entered", value)]},
+                    headers=world.auth(world.admin_token),
+                )
+                return r.status_code, r.json()
+
+            return _run
+
+        results = await asyncio.gather(
+            hammer(world.se_ids[0], "9.00")(), hammer(world.se_ids[1], "10.00")()
+        )
+        codes = [c for c, _ in results]
+        assert codes == [200, 200], f"different cells must not conflict, got {codes}"
+
     async def test_existing_cell_requires_base_version(self, world) -> None:
         await world.client.put(
             f"/api/v1/assessments/{world.assessment_id}/scores",

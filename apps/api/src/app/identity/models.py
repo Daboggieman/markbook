@@ -69,6 +69,7 @@ class Session(Base):
         Index("ix_sessions_user_id", "user_id"),
         Index("ix_sessions_school_id", "school_id"),
         Index("ix_sessions_refresh_hash", "refresh_token_hash"),
+        Index("ix_sessions_prev_refresh_hash", "previous_refresh_token_hash"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -80,6 +81,7 @@ class Session(Base):
     )
     device_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     refresh_token_hash: Mapped[bytes] = mapped_column(BYTEA, nullable=False)
+    previous_refresh_token_hash: Mapped[bytes | None] = mapped_column(BYTEA, nullable=True)
     issued_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )

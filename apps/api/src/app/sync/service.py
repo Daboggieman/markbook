@@ -30,6 +30,7 @@ from app.assessment.schemas import ScoreRowInput
 from app.assessment.service import AssessmentService
 from app.identity.service import IdentityService
 from app.platform.errors import VERSION_CONFLICT, ProblemError
+from app.platform.metrics import metrics
 from app.sync import schemas
 from app.sync.models import SYNC_OP_TYPES, SyncOperation
 from app.sync.repository import SyncRepository
@@ -154,6 +155,7 @@ class SyncService:
     ) -> tuple[str, dict[str, Any]]:
         """§11.3 step 6 + §11.4: never overwrite — return the server's current
         value and version so the client can show both sides."""
+        metrics.record_sync_conflict()
         cell = await AssessmentService(self._s).get_score_cell(
             actor.school_id,
             assessment_id=op.assessment_id,

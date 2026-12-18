@@ -324,8 +324,47 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 - **The load test found real bugs, which is its job**: the audit-chain fork + the never-working verify_chain (above), plus the pool-sizing evidence that produced the prod compose's pool math.
 - **Deployment**: `infra/compose.prod.yml` (validated) + `infra/DEPLOYMENT.md` — one image, api/worker entrypoints, migrations as a release step, TLS in front, pool budgets under the DB limit.
 - **Runbooks**: the five §15 runbooks live in `infra/runbooks/` (restore, rotate-secrets, revoke-account-or-device, rerun-failed-job, roll-back-release).
-- **Known open items**: the metrics endpoint (the observability row) lands with the staging soak; `retention.cleanup` waits on the school's written policy; pre-commit secret scanning + container-image scanning are staging gates.
+- **Known open items**: the metrics endpoint — BUILT 2026-12-18 (spec §15 list live at `/metrics`; see `tests/api/test_metrics.py`), the staging soak validates it at pilot scale; `retention.cleanup` waits on the school's written policy; pre-commit secret scanning + container-image scanning are staging gates.
 - **2026-12-09, post-close hygiene**: both project repos' git histories were rewritten to remove Claude co-author trailers (the user's requirement); all branch tips verified clean against the live remotes. Historical PR commits (GitHub's read-only `refs/pull/*`) keep their original trailers — they don't feed the contributors graph.
+
+#### Phase 8 reverification record (2026-12-16/17)
+
+A full reverify pass (the user's request: reverify what's built) re-ran every
+gate against the live stack and found + fixed **4 latent defects**, all on
+`markbook_phase_8`:
+
+1. **`store_test.rs` never actually proved encryption.** rusqlite's
+   `Connection::execute()` steps only the FIRST statement of a multi-statement
+   string, so `"CREATE TABLE t …; INSERT INTO t VALUES ('secret-student-name')"`
+   created the table but never inserted — the read-back `SELECT` failed with
+   `QueryReturnedNoRows`. The ADR 007 "Run 2026-12-08: passed" claim was false
+   for this environment. Fixed by splitting into two `execute()` calls; the
+   real contract (no plaintext on disk, no SQLite magic header, right key
+   reads back, wrong key rejected) now genuinely passes in-crate.
+2. **import-linter was RED** (the CI gate the phase gates claimed KEPT):
+   `app.access.router` reached `app.identity.repository` directly (a
+   cross-module-repository violation the contracts forbid), and `contracts.ini`
+   lacked the identity self-import ignore that every other module has, so the
+   `sync → identity.service → identity.repository` edge tripped it too. Fixed:
+   added `IdentityService.get_user()` (a public seam) and routed the router
+   through it; added the missing identity self-import ignore. 4/4 KEPT restored.
+3. **Phase 8-era lint debt**: E501/E402/F401/I001 violations in
+   `assessment/schemas.py` + the rate-limit/throttling/audit-chain tests were
+   unformatted. `ruff check` and `ruff format` now clean.
+4. **E2E correction→v2 flaked** at the 20 s poll window: the correction's
+   document job renders 3 WeasyPrint PDFs behind the publish job's v1 render
+   (~35 s on this 2-core box), so v2 landed after the test gave up. The path
+   was always correct (v2 rows minted with the right reason, job succeeded).
+   Widened the poll to 120 s with a comment.
+
+Measured after the fixes: **API suite 268 passed** (testcontainers, Docker
+socket env), **web vitest 51/51**, **Playwright E2E 4/4** (the full §16 walk),
+**web build green**, **ruff clean**, **ruff format clean (122 files)**,
+**mypy clean (84 files)**, **import-linter 4/4 KEPT**, and the **SQLCipher
+store test passes in-crate** (rebuild needs the `~/tauri-deps` pkg-config env,
+not the system's). Commits: `45697b3` (docs), `c13ba37` (format/migrations),
+`2a5686a` (identity seam + access router + contracts + store_test); the E2E
+spec change sits in the working tree for the owner to commit.
 
 ---
 

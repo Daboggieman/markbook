@@ -50,5 +50,8 @@ document IS the checklist; each line gets initialed by its owner.
 
 - Multi-school tenancy beyond the schema (stage 3, later).
 - Guardian/portal features (out of scope, spec §1).
-- The metrics endpoint + dashboards (the honest gap; the logs + the DB
-  queries cover a one-school pilot).
+- Dashboards wired to the metrics endpoint. The `/metrics` endpoint itself
+  IS built (Phase 8, spec §15: latency, error rate, queue depth, job
+  duration, sync conflict rate — see `tests/api/test_metrics.py`); it
+  scrapes live in staging. The pilot just doesn't require a dashboard UI on
+  top of it — the logs + the DB queries cover a one-school pilot.

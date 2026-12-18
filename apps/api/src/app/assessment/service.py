@@ -370,7 +370,16 @@ class AssessmentService:
         return out
 
     async def _editable_assessment(self, school_id: UUID, assessment_id: UUID) -> Assessment:
-        assessment = await self.get_assessment(school_id, assessment_id)
+        # Lock the assessment row BEFORE the editable-state check (FOR UPDATE,
+        # the score-write serialization point). Without it a write validated
+        # against `draft` can commit after a concurrent submit; with it the
+        # re-read sees the new state and the write is refused instead of
+        # silently landing in a submitted assessment. The same lock serialises
+        # the per-cell base_version re-check in _apply_rows (the version read
+        # and the upgraded write now happen under one row lock).
+        assessment = await self._repo.lock_assessment_for_scores(school_id, assessment_id)
+        if assessment is None:
+            raise ProblemError(NOT_FOUND, "Assessment not found", status=404)
         if assessment.workflow_state not in EDITABLE_STATES:
             raise ProblemError(
                 INVALID_STATE_TRANSITION,

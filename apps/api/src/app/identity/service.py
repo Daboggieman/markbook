@@ -183,23 +183,50 @@ class IdentityService:
 
     # ---- refresh ----------------------------------------------------------
 
+    async def _revoke_family_and_persist(self, session: Session) -> None:
+        """Revoke the user's whole session family and bump token_version,
+        then COMMIT — the caller raises right after, and the refresh router
+        commits only on the success path, so without this commit the
+        revocation would roll back with the error and defeat the reuse
+        control entirely."""
+        await self._repo.revoke_all_user_sessions(session.user_id)
+        await self._repo.increment_token_version(session.user_id)
+        await self._s.commit()
+
     async def refresh(
         self,
         refresh_token: str,
         *,
         ip: str | None = None,
     ) -> RefreshResponse:
-        """Rotate the refresh token; detect reuse of an already-rotated one."""
+        """Rotate the refresh token; detect reuse of an already-rotated one.
+
+        Reuse detection (spec §7.1): rotation carries the old hash forward in
+        `previous_refresh_token_hash`. A presented token that matches the
+        PREVIOUS hash was already rotated away — a stolen-token replay — so
+        the whole session family is revoked and token_version is bumped so
+        outstanding access tokens die within one cache TTL. (The client
+        contract in 07-security-notes.md is to treat any reuse response as
+        "log in again from scratch".)
+        """
         token_hash = hash_refresh_token(refresh_token)
         session = await self._repo.get_session_by_refresh_hash(token_hash)
 
         if session is None:
-            raise ProblemError(INVALID_REFRESH, "Invalid refresh token", status=401)
+            # Not the current token — probe the rotated-away hash: reuse.
+            session = await self._repo.get_session_by_prev_refresh_hash(token_hash)
+            if session is None:
+                raise ProblemError(INVALID_REFRESH, "Invalid refresh token", status=401)
+            await self._revoke_family_and_persist(session)
+            raise ProblemError(
+                REFRESH_REUSED,
+                "Refresh token reuse detected; session revoked",
+                status=401,
+            )
 
         if session.revoked_at is not None:
-            # Reuse of a rotated token → revoke the whole family (spec §7.1).
-            await self._repo.revoke_all_user_sessions(session.user_id)
-            await self._repo.increment_token_version(session.user_id)
+            # Already-revoked session presented again → revoke family too.
+            await self._revoke_family_and_persist(session)
             raise ProblemError(
                 REFRESH_REUSED, "Refresh token reuse detected; session revoked", status=401
             )
@@ -211,8 +238,10 @@ class IdentityService:
         if user is None or user.status != "active":
             raise ProblemError(ACCOUNT_NOT_ACTIVE, "Account is not active", status=403)
 
-        # Rotate: new refresh token replaces the old hash (reuse detection).
+        # Rotate: carry the old hash forward as the reuse canary, then
+        # replace it with the new token's hash (reuse detection, §7.1).
         new_refresh = generate_refresh_token()
+        session.previous_refresh_token_hash = session.refresh_token_hash
         session.refresh_token_hash = hash_refresh_token(new_refresh)
         session.issued_at = datetime.now(UTC)
         session.expires_at = datetime.now(UTC) + timedelta(

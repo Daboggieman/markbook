@@ -120,6 +120,28 @@ class AssessmentRepository:
         )
         return result.scalar_one_or_none()
 
+    async def lock_assessment_for_scores(
+        self, school_id: UUID, assessment_id: UUID
+    ) -> Assessment | None:
+        """SELECT ... FOR UPDATE on the assessment row — the score-write
+        serialization point (spec §6.4, mirror of workflow's transition lock).
+
+        A score write and a state transition race at the editable-state check:
+        without a lock, a write validated against `draft` can commit AFTER a
+        concurrent submit, landing a score in a submitted assessment ("edits
+        blocked after submit" violated). Locking the assessment row queues the
+        write behind the transition; the re-read then sees the new state and
+        answers INVALID_STATE_TRANSITION. It also serialises the per-cell
+        base_version re-check, closing the blind read→blind update lost-update
+        race on the same cell.
+        """
+        result = await self._s.execute(
+            select(Assessment)
+            .where(Assessment.school_id == school_id, Assessment.id == assessment_id)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
     async def get_assessment_by_natural_key(
         self,
         school_id: UUID,

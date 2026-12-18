@@ -107,5 +107,10 @@ test("correction after publish creates a superseding document version", async ({
     await page.reload();
     await page.getByLabel("Assessment").selectOption(world.assessmentId);
     await expect(page.getByRole("cell", { name: "v2" }).first()).toBeVisible();
-  }).toPass({ timeout: 20_000 });
+    // The v2 rows are minted asynchronously by the document job, and
+    // WeasyPrint rendering is CPU-bound: on the 2-core dev box the correction
+    // job can take ~30-40s to render the 3 report-card PDFs (it runs just
+    // behind the publish job's v1 render). 20s was too tight a window — the
+    // poll must outlast the render, not race it.
+  }).toPass({ timeout: 120_000 });
 });

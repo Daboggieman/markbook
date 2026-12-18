@@ -39,7 +39,9 @@ Files: `compose.prod.yml` (this dir). Prereqs: the images built
 ## Observability (the §15 list, wired where)
 
 - Structured JSON logs with request ids: ✓ (platform/logging).
-- Metrics/alerts: scrape /health + the DB; alerts on failed jobs
+- Metrics/alerts: `/metrics` Prometheus endpoint (spec §15: latency, error
+  rate, queue depth, job duration, sync conflict rate; platform/metrics +
+  the HTTP middleware) is live in the API; alerts on failed jobs
   (`jobs.status='failed'`), audit chain break (`verify_chain` cron),
-  backup failure, elevated 5xx. The metrics endpoint lands with the
-  staging soak (the honest gap: no /metrics yet).
+  backup failure, elevated 5xx. The staging soak validates the wire-up and
+  the alert targets at pilot scale.

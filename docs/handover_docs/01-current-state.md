@@ -1,10 +1,10 @@
-# Current state — 2026-12-09
+# Current state — 2026-12-17
 
 > **Working branch: `markbook_phase_8`** (cut from the Phase 7 tip, 2026-12-08, at Phase 8
 > start). Phase 7 lives on `markbook_phase_7`; Phase 6 on `markbook_phase_6`; Phase 5 on
 > `markbook_phase_5`; Phase 4 on `markbook_phase_4`; Phase 3 on `markbook_phase_3`; Phase 2 on
 > `markbook_phase_2`; Phase 1 on `markbook_phase_1`; Phase 0 on `markbook_phase_0` (PR #1).
-> In progress: Phase 8 — hardening and pilot (security + drill + load rig done; staging soak, staging load re-run, and the pilot sign-off remain).
+> In progress: Phase 8 — hardening and pilot (security + drill + load rig done; staging soak, staging load re-run, and the pilot sign-off remain). **2026-12-16/17 full reverify: 268 API + 51 web + 4/4 E2E + all gates green; 4 latent defects found and fixed (see the acceptance doc).**
 
 ## Phase board
 
@@ -18,7 +18,7 @@
 | 5 — Workflow, locking, publication, documents | ✅ **COMPLETE** | 2026-11-13 | All exit criteria verified live: full suite **243 passed** (exit 0), coverage grading **96%** / access **99%** / workflow **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 6 — Web client | ✅ **COMPLETE** | 2026-12-02 | All exit criteria verified live: **Playwright E2E 4/4** (the full §16 walk over the real app+API+worker: grid entry→submit, review→approve→lock with step-up, publish with re-auth+MFA TOTP, correction→v2 documents) + component tests **33/33** + API suite **247 passed** + build green — see [`09-phase-acceptance.md`](09-phase-acceptance.md). The walk surfaced and fixed **8 real bugs** (refresh-token delivery+rotation race, MFA enrolment persistence, logout permission gate, 401-interceptor vs step-up, worker model registry, missing worker extra, **missing outbox dispatcher**, document version race) + MinIO undistributable → dev FS storage |
 | 7 — Desktop client and sync | ✅ **COMPLETE** | 2026-12-04 | All exit criteria verified live: sync suite **14/14** (§14's list: duplicates, retry-identical replay, conflicts, revoked device/permission, locked assessment, stale base_version), API **261 passed**, web **51/51** (the sync engine + the offline score sheet + device management), Tauri shell **builds** (the window loads the web build; the sync engine + SQLite store live in the shared `apps/web/src/sync`), revocation wipe engine-tested, online-only gates offline-tested — see [`09-phase-acceptance.md`](09-phase-acceptance.md) + [ADR 006](../adr/006-desktop-local-store.md) (at-rest encryption was flagged as the Phase 8 gap; **closed by [ADR 007](../adr/007-desktop-sqlcipher-store.md)**) |
-| 8 — Hardening and pilot | 🔶 **IN PROGRESS** | 2026-12-08 | Security review ✅ (6 gaps closed, 2 latent audit-chain bugs fixed, ADR 006 closed by ADR 007 — bundled SQLCipher, encryption proven), restore drill ✅ (RTO ≈ 10 s, recorded), load rig ✅ + results **partial** (the write path is clean; the 2-core dev box can't produce the 500-teacher shape — staging re-run owns the sign-off), prod compose + 5 runbooks + pilot plan ✅. Remaining: the staging soak, the load re-run on real hardware, the pilot sign-off — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
+| 8 — Hardening and pilot | 🔶 **IN PROGRESS** | 2026-12-08 | Security review ✅ (6 gaps closed, 2 latent audit-chain bugs fixed, ADR 006 closed by ADR 007 — bundled SQLCipher), restore drill ✅ (RTO ≈ 10 s, recorded), load rig ✅ + results **partial** (the write path is clean; the 2-core dev box can't produce the 500-teacher shape — staging re-run owns the sign-off), prod compose + 5 runbooks + pilot plan ✅. **2026-12-16/17 reverify: 268 API + 51 web + 4/4 E2E + ruff/mypy/format/import-linter green; 4 latent defects fixed (store_test never proved encryption until split into two execute() calls; import-linter was red — access router reached identity.repository directly + missing identity self-import ignore; Phase 8-era lint debt; E2E v2 poll too tight for the CPU-bound render).** Remaining: the staging soak, the load re-run on real hardware, the pilot sign-off — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 
 ### Phase 0 verification step (2026-10-24)
 
