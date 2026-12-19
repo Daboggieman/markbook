@@ -395,14 +395,48 @@ gate against the live stack and found + fixed **4 latent defects**, all on
    structure; left as a documented edge for the pilot (keys are per-op
    client-generated, so the race needs two devices same-key simultaneously).
 
-Measured after the fixes: **API suite 268 passed** (testcontainers, Docker
-socket env), **web vitest 51/51**, **Playwright E2E 4/4** (the full §16 walk),
-**web build green**, **ruff clean**, **ruff format clean (122 files)**,
-**mypy clean (84 files)**, **import-linter 4/4 KEPT**, and the **SQLCipher
-store test passes in-crate** (rebuild needs the `~/tauri-deps` pkg-config env,
-not the system's). Commits: `45697b3` (docs), `c13ba37` (format/migrations),
-`2a5686a` (identity seam + access router + contracts + store_test); the E2E
-spec change sits in the working tree for the owner to commit.
+**A second pass of the whole-project review (2026-12-18)** read the
+remaining un-reviewed modules — grading engine + jobs, the documents
+storage/render/jobs path, audit, workflow, the platform primitives
+(outbox, job_queue, idempotency, throttling, redis_cache, config,
+pagination, db) — and found + fixed three more:
+
+7. **Document HTML was interpolated unescaped** (documents/render.py). The
+   report-card/transcript builders spliced school/student/subject/term
+   names and assessment labels straight into the HTML. A real-world name
+   like `St. Mary & Sons` produced non-conforming HTML (WeasyPrint can
+   refuse or mangle it), and `<...>` text in a name was swallowed as a tag.
+   Fixed: every user-supplied field now goes through `html.escape`; new
+   `tests/unit/test_document_render.py` (3 tests) pins the escaping for
+   both document kinds. There were **no render tests before**.
+8. **The compose worker could never boot** (infra/compose.dev.yml). The
+   `worker` service mounted `../apps:/app`, shadowing the image's
+   `/app/worker.py` and `/app/src` with a directory layout that has neither
+   — the container died on `python: can't open file '/app/worker.py'`.
+   The API service's `../apps/api:/app` mount was correct; the worker's was
+   not. Fixed to the two precise mounts: `apps/api/src → /app/src` and
+   `apps/worker/worker.py → /app/worker.py`. Verified: the rebuilt worker
+   container reports `worker_started` and drains the queue.
+9. **Throttling docstrings overclaimed** (platform/throttling.py). The
+   module/function docstrings promised "exponential backoff"; the code sets
+   the counter's TTL only on the FIRST failure, so the lockout window is
+   fixed. That is safe (attempts during lockout are rejected up front, so a
+   locked account can't arm itself higher; the tests pin counters + reset on
+   success) — but the docs described behavior the code doesn't have. Fixed
+   the docstrings to describe what actually happens; **no behavior change**.
+   Also on this pass: the dev DB's `alembic_version` table was owned by the
+   app role (created before the §5 ops-role migration rule) — `upgrade_dev`
+   would keep failing on 0008 as `markbook_ops`. Ownership was transferred
+   to ops so migrations run as the documented role.
+
+Measured on 2026-12-18 after the fixes: **API suite 283 passed** (exit 0;
+includes the 4 refresh-reuse, 1 academic-guard and 3 render tests),
+**web vitest 51/51**, **web build green**, **ruff clean**, **mypy clean
+(85 files)**, **import-linter 4/4 KEPT**, **Playwright E2E 4/4** (re-run
+2026-12-18 after migration `0008` was applied to the dev DB — the E2E
+login's 500 from the missing `previous_refresh_token_hash` column is gone;
+the walk re-confirms grid entry → submit → review → approve/lock with
+step-up → publish with MFA → correction→v2 superseding documents).
 
 ---
 

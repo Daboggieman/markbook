@@ -83,8 +83,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # The image COPYs apps/api/src -> /app/src and apps/worker/worker.py ->
+    # /app/worker.py. The dev mounts must land on those SAME paths:
+    # mounting ../apps wholesale would shadow /app/worker.py with a directory
+    # that has no worker.py at its root and the worker could never boot.
     volumes:
-      - ../apps:/app:cached
+      - ../apps/api/src:/app/src:cached
+      - ../apps/worker/worker.py:/app/worker.py:cached
 
 volumes:
   postgres_data:
