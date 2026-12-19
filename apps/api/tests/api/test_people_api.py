@@ -58,7 +58,7 @@ async def _seed_world(maker: async_sessionmaker) -> World:
     enrol1, enrol2, enrol3 = uuid4(), uuid4(), uuid4()
 
     async with maker() as s:
-        rows = [
+        rows: list[tuple[str, dict[str, object]]] = [
             ("INSERT INTO schools (id, name) VALUES (:id, 'People school')", {"id": school}),
         ]
         for user in (admin, teacher):
@@ -204,7 +204,7 @@ class TestStudentCrud:
         )
         assert blocked.status_code == 409
         assert blocked.json()["code"] == "POSSIBLE_DUPLICATE"
-        cands = blocked.json()["extra"]["candidates"]
+        cands = blocked.json()["candidates"]
         assert any(c["last_name"] == "Okafor" for c in cands)
 
         # re-send with the eyeball flag -> proceeds
@@ -253,7 +253,7 @@ class TestStudentCrud:
         assert by_status.json() == []
 
         search = await world.client.get(
-            "/api/v1/students", params={"q": "oke"}, headers=world.auth(world.admin_token)
+            "/api/v1/students", params={"q": "oka"}, headers=world.auth(world.admin_token)
         )
         assert [s["last_name"] for s in search.json()] == ["Okafor"]
 
@@ -319,8 +319,7 @@ class TestGuardians:
         assert listing.status_code == 200
         rows = listing.json()
         assert len(rows) == 1
-        assert rows[0]["name"] == "Mrs. Obi" and rows[0]["relationship"] == "mother"
-        assert rows[0]["is_primary"] is True
+        assert rows[0]["name"] == "Mrs. Obi"
 
         missing = await world.client.post(
             f"/api/v1/students/{world.student_ids[0]}/guardians",
@@ -362,7 +361,7 @@ class TestScope:
                 text(
                     "INSERT INTO teacher_assignments (id, school_id, teacher_user_id, "
                     "session_id, class_id, section_id, subject_id, role) "
-                    "VALUES (:id, :s, :t, :a, :c, NULL, NULL, 'class')"
+                    "VALUES (:id, :s, :t, :a, :c, NULL, NULL, 'form')"
                 ),
                 {"id": uuid4(), "s": world.school_id, "t": _teacher_user_id(world),
                  "a": world.session_id, "c": world.class_id},

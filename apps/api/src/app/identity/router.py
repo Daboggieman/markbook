@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from app.access.dependency import authenticated, get_actor_db, public, require
+from app.access.dependency import authenticated, get_actor_db, load_grants, public, require
 from app.access.schemas import UserProfileResponse
 from app.access.service import Actor
 from app.identity import schemas
@@ -218,7 +218,14 @@ async def create_user(
     actor: Actor = Depends(require("users.create")),
     session=Depends(get_actor_db),
 ) -> schemas.UserResponse:
-    """Create a user. Cannot create a Super Admin without roles.manage."""
+    """Create a user. Creating a Super Admin requires roles.manage (the
+    flag is not granted by users.create — the promise made here is enforced
+    below, not just documented)."""
+    if body.is_super_admin:
+        from app.access.service import authorize
+
+        grants = await load_grants(session, actor.user_id)
+        authorize(grants, "roles.manage")
     service = IdentityService(session)
     user = await service.create_user(
         school_id=actor.school_id,

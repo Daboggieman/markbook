@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.people import schemas
 from app.people.models import Guardian, Student, StudentGuardian
 from app.people.repository import PeopleRepository
-from app.platform.errors import NOT_FOUND, POSSIBLE_DUPLICATE, VERSION_CONFLICT, ProblemError
+from app.platform.errors import (
+    NOT_FOUND,
+    POSSIBLE_DUPLICATE,
+    VALIDATION_ERROR,
+    VERSION_CONFLICT,
+    ProblemError,
+)
 
 CHECK_SIMILARITY = 0.6  # report threshold (check-duplicates endpoint)
 BLOCK_SIMILARITY = 0.85  # creation block threshold
@@ -70,6 +76,12 @@ class PeopleService:
             raise ProblemError(NOT_FOUND, "Student not found", status=404)
         return student
 
+    async def _get_student_locked(self, school_id: UUID, student_id: UUID) -> Student:
+        student = await self._repo.get_student_for_update(school_id, student_id)
+        if student is None:
+            raise ProblemError(NOT_FOUND, "Student not found", status=404)
+        return student
+
     async def list_students(
         self,
         *,
@@ -88,6 +100,11 @@ class PeopleService:
         - assigned → only students in the teacher's own assignments
         - own → students have no created_by; treated as empty
         """
+        if session_id is None and (scope == "assigned" or class_id is not None):
+            raise ProblemError(
+                VALIDATION_ERROR,
+                "session_id is required when scope is 'assigned' or filtering by class_id",
+            )
         if scope == "own":
             return []
         if scope == "assigned":
@@ -112,7 +129,7 @@ class PeopleService:
     async def update_student(
         self, school_id: UUID, student_id: UUID, data: schemas.StudentUpdate
     ) -> Student:
-        student = await self.get_student(school_id, student_id)
+        student = await self._get_student_locked(school_id, student_id)
         if student.version != data.version:
             raise ProblemError(
                 VERSION_CONFLICT,
@@ -135,7 +152,7 @@ class PeopleService:
     async def archive_student(self, school_id: UUID, student_id: UUID, version: int) -> Student:
         """Archive, never delete (spec §6). Enrolments and any results
         attached to them are untouched — that is the history invariant."""
-        student = await self.get_student(school_id, student_id)
+        student = await self._get_student_locked(school_id, student_id)
         if student.version != version:
             raise ProblemError(
                 VERSION_CONFLICT,
