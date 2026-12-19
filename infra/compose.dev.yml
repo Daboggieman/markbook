@@ -14,6 +14,10 @@ services:
       - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # First-init only: creates the markbook_ops migration role (spec §5).
+      # Editing the SQL later does nothing on an existing volume — re-init
+      # (down -v) or apply it by hand.
+      - ./docker/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
 
   redis:
     image: redis:7-alpine
@@ -27,23 +31,9 @@ services:
     volumes:
       - redis_data:/data
 
-  minio:
-    image: docker.io/minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: markbook
-      MINIO_ROOT_PASSWORD: markbook_dev_password
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    profiles: ["storage"]
-    ports:
-      - "9000:9000"   # API
-      - "9001:9001"   # Console
-    volumes:
-      - minio_data:/data
+  # MinIO removed 2026-12-04: the image is undistributable (Docker Hub yanked,
+  # quay.io refuses anonymous pulls, dl.min.io 410s) — see the Phase 6 notes in
+  # docs/handover_docs/09-phase-acceptance.md. Dev uses MARKBOOK_STORAGE_BACKEND=fs.
 
   api:
     build:
@@ -55,10 +45,11 @@ services:
       MARKBOOK_ENVIRONMENT: dev
       MARKBOOK_DATABASE_URL: postgresql+psycopg://markbook_app:markbook_app_dev_password@postgres:5432/markbook
       MARKBOOK_REDIS_URL: redis://redis:6379/0
-      MARKBOOK_S3_ENDPOINT: http://minio:9000
-      MARKBOOK_S3_BUCKET: markbook-dev
-      MARKBOOK_S3_ACCESS_KEY: markbook
-      MARKBOOK_S3_SECRET_KEY: markbook_dev_password
+      # MinIO is undistributable (2025): Docker Hub yanked the image, quay.io
+      # refuses anonymous pulls, dl.min.io returns 410. Dev uses the FS
+      # backend (documents/storage.py LocalStorage).
+      MARKBOOK_STORAGE_BACKEND: fs
+      MARKBOOK_STORAGE_DIR: /app/data/storage
       MARKBOOK_LOG_LEVEL: DEBUG
       MARKBOOK_LOG_FORMAT: console
       MARKBOOK_JWT_SECRET: dev-only-change-this
@@ -83,10 +74,8 @@ services:
       MARKBOOK_ENVIRONMENT: dev
       MARKBOOK_DATABASE_URL: postgresql+psycopg://markbook_app:markbook_app_dev_password@postgres:5432/markbook
       MARKBOOK_REDIS_URL: redis://redis:6379/0
-      MARKBOOK_S3_ENDPOINT: http://minio:9000
-      MARKBOOK_S3_BUCKET: markbook-dev
-      MARKBOOK_S3_ACCESS_KEY: markbook
-      MARKBOOK_S3_SECRET_KEY: markbook_dev_password
+      MARKBOOK_STORAGE_BACKEND: fs
+      MARKBOOK_STORAGE_DIR: /app/data/storage
       MARKBOOK_LOG_LEVEL: DEBUG
       MARKBOOK_LOG_FORMAT: console
     depends_on:
@@ -94,10 +83,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # The image COPYs apps/api/src -> /app/src and apps/worker/worker.py ->
+    # /app/worker.py. The dev mounts must land on those SAME paths:
+    # mounting ../apps wholesale would shadow /app/worker.py with a directory
+    # that has no worker.py at its root and the worker could never boot.
     volumes:
-      - ../apps:/app:cached
+      - ../apps/api/src:/app/src:cached
+      - ../apps/worker/worker.py:/app/worker.py:cached
 
 volumes:
   postgres_data:
   redis_data:
-  minio_data:

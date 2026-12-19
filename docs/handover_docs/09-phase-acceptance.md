@@ -217,10 +217,34 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Illegal transitions | — | — |
-| Edit lock after submit | — | — |
-| Document immutability | — | — |
-| Audit trail completeness | — | — |
+| Illegal transitions | ✅ 2026-11-13 | `pytest tests/workflow/test_workflow_api.py` → 27 passed. `TestIllegalTransitions`: draft/submitted/approved/locked/published each reject every out-of-table action with 409 INVALID_STATE_TRANSITION (lock/publish probes carry step-up tokens so the reauth gate doesn't mask the state check); the §10 walk in `TestLifecycle` lands all 8 legal edges including the return → resubmit cycle; unknown assessment → 404 |
+| Edit lock after submit | ✅ 2026-11-13 | `TestGuards::test_scores_frozen_after_submit_editable_after_return` — PUT scores while submitted → 409; after return the same cell edits with its current version as `base_version` (Phase 3 optimistic concurrency) and the re-read sheet shows the new value |
+| Document immutability | ✅ 2026-11-13 | `TestDocuments` — worker writes 3 immutable v1 rows; identical re-run generates 0, skips 3 (checksum match); a correction INSERTs v2 with `supersedes_id` → the matching v1 and `correction_reason` stamped, v1 rows byte-identical afterwards (identical checksums prove `force_new`, not the checksum, forced the new version); transcripts 422 before publish, 202 after |
+| Audit trail completeness | ✅ 2026-11-13 | `TestLifecycle` — the draft→published walk asserts 5 approval-record pairs plus audit actions {workflow.submit, workflow.start_review, workflow.approve, workflow.lock, workflow.publish, documents.generation_requested} and both outbox topics in the same transition transaction; transcript download adds `documents.downloaded` |
+| Coverage (strategy gate — not a phase exit criterion) | ✅ 2026-11-13 | `pytest tests --cov=app.grading --cov=app.access --cov=app.workflow` → grading **96%**, access **99%**, workflow **96%**, total **97%** against the 90% minimum on all three (05-testing-strategy.md) |
+
+#### Phase 5 notes and deviations (2026-11-13)
+
+- **Phase 1 model/migration drift found by the coverage gate (2 bugs fixed).** The
+  90% gate forced the first real exercise of the Phase 1 role-management seam, which
+  no API ever called: `UserRole` was missing `school_id` (NOT NULL in migration
+  0002 — every ORM insert would have violated it), and `RolePermission.scope_type`
+  was mapped `String(20)` against the `scopetype` enum (Postgres refuses the VARCHAR
+  parameter; the house `SAEnum` pattern from `identity/models.py` now applied). Both
+  invisible until then because all seed paths use raw SQL.
+- **Dependency resolution order on lock/publish**: `require(...)` resolves before
+  `require_reauth()` (signature order), so a plain token pays a grants DB load before
+  the 401 REAUTH_REQUIRED. Reauth-minted tokens carry `reauth_at` (+`reauth_mfa` only
+  when TOTP verified); the expired-window refusal is tested with a stale-claim token.
+- **Reauth has deliberately no lockout/throttling** (contrast login): it sits behind
+  an already-valid session. Flagged for the Phase 8 hardening review.
+- **Corrections bypass checksum dedup by design** (`force_new`): identical content
+  still versions, because the correction reason is the record.
+- **Test-runtime note**: with Redis absent, `enqueue_job` fails open (returns False)
+  but arq's `create_pool` retries make each 202 call ~13s; the suites set
+  `MARKBOOK_REDIS_URL` to a refused port to fail fast instead.
+- `.env.example` host ports corrected to match `infra/compose.dev.yml` (5433/6380) —
+  the previous values described a stack nobody runs.
 
 ---
 
@@ -232,9 +256,24 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Teacher E2E | — | — |
-| Admin E2E | — | — |
-| Backend enforcement proven | — | — |
+| Teacher E2E | ✅ 2026-12-02 | `npx playwright test` in apps/web → **4 passed**. Test 1 walks the real app: UI login → score sheet grid (fill replaces, Enter walks to the next student — `toBeFocused` asserts the keyboard model) → batch save (one PUT) → Submit for review → the reloaded sheet's badge reads `submitted` |
+| Admin E2E | ✅ 2026-12-02 | Same run, tests 2–3: reviewer starts review; admin approves; **lock demands step-up** — password, then (because the seed enrolled MFA) the authenticator field reveals on the API's 401 MFA_REQUIRED and the TOTP completes it; **publish demands re-auth + MFA** the same way; test 4: correction after publish with a reason → the Reports screen shows superseding **v2** rows (polled: the document job mints asynchronously) |
+| Backend enforcement proven | ✅ 2026-12-02 | The UI only *mirrors* grants: `WorkflowBar` filters transitions by `effective_permissions` (scope-aware) and `ScoreSheetPage` disables cells outside editable states — but the enforcement is proven independently by the API suite (247 passed in 115s): every guard, scope check, and illegal-transition rejection is an API test. Component tests 33/33 (`npm run test`); production build green (`npm run build`) |
+
+#### Phase 6 notes and deviations (2026-12-02)
+
+- **Real bugs the E2E exposed and fixed** (each found by the walk over the real stack, not unit tests):
+  - **Refresh response never delivered the rotated token** (Phase 1): rotation replaced the stored hash but `RefreshResponse` carried only the access token — every client could refresh exactly once, then reuse detection revoked the family on the next page load (the SPA bounced to /login). Response now carries `refresh_token`; the client persists it.
+  - **Refresh rotation race**: two concurrent refreshes (React StrictMode double-mounts the boot effect) both verified against the original hash and both succeeded — the client stored one token while the row held the other. `get_session_by_refresh_hash` now takes `FOR UPDATE`; the second waiter sees the rotated hash and is correctly refused. Client-side, `refreshAccessToken` is single-flight across all callers.
+  - **MFA enrolment never persisted** (Phase 1): `verify_mfa` only checked the code and the route never committed — `mfa_enabled` never flipped, so publish's MFA gate could never open via the real API. First successful verify now flips the flag and the route commits.
+  - **Logout demanded a permission**: `require("sessions.manage")` 403'd every ordinary user's Sign out. Now `authenticated()` (self-service, spec §7.1).
+  - **The 401 interceptor destroyed the reauth flow**: a reauth POST's *deliberate* 401 MFA_REQUIRED triggered the refresh-retry, whose Request rebuild threw "body is disturbed" (the first attempt consumed the clone), the exception escaped before the form could reveal the TOTP field. Fix: clone per attempt + never auto-refresh on `/auth/*` 401s.
+  - **Worker never bootable against real models**: the first live boot crashed (`NoReferencedTableError` — job modules import without the model registry). `worker.py` now imports every module's models before the job functions. Relatedly, **WeasyPrint + boto3 were in no dependency set at all** (lazy imports, no extra) — a new `worker` extra (`.[worker]` in `infra/worker.Dockerfile`, with the pango/cairo system libs) is the first time the worker image can actually render PDFs.
+  - **The outbox dispatcher never existed** (Phase 2's D5): `enqueue_outbox_event` wrote events, the docstring promised a SKIP LOCKED relay, nothing implemented it — so publish/correct created their durable `jobs` rows but nothing ever bridged them to arq, and documents stranded queued forever. `dispatch_outbox_batch` + the worker's `_dispatch_outbox_forever` now relay `results.published` → the arq enqueue (idempotent: the job's settle guard makes re-delivery a no-op).
+  - **Document version race**: publish's and correct's document jobs ran back-to-back on the same stream; under READ COMMITTED both read latest=v0 and minted v1, the second commit died on `uq_published_documents_version`. `_version_and_store` takes a `pg_advisory_xact_lock` on the stream key.
+  - **MinIO is undistributable (2025)**: Docker Hub images yanked, quay refuses pulls, dl.min.io returns "410 Gone". Dev uses a new filesystem storage backend (`MARKBOOK_STORAGE_BACKEND=fs`) writing the same immutable key layout; S3 stays the default for prod.
+- **E2E mechanics worth keeping**: `loginToken` signs out through the app's own button when a page already holds a session (storage wipes raced the async boot); the seed creates the full chain (session→term→subject→class-subject→students→enrolments→assignment→template→assessment→scores→**scheme + process run** — the approval guard needs a current successful processing run, and the worker must be up or the walk dead-ends); TOTP is generated locally (RFC 6238 over the seeded secret).
+- **Coverage-tooling anomaly (open)**: app-wide coverage reports ~78% total and claims `workflow/service.py`'s transition body (the very lines the passing lifecycle tests prove run) is unexecuted, on this Linux clone's editable install. Substance is verified by the suites themselves; the metric needs a follow-up (re-measure from a non-editable install or CI) before any gate is trusted again.
 
 ---
 
@@ -248,10 +287,20 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 
 | Criterion | Verified | Command + result |
 | --- | --- | --- |
-| Sync test suite | — | — |
-| Duplicate prevention | — | — |
-| Revocation wipe | — | — |
-| Offline guards | — | — |
+| Sync test suite | ✅ 2026-12-04 | `pytest tests/sync/` → 14 passed; full API suite 261 passed. Covers §14's list: duplicate op (re-push replays, never re-applies), retry after timeout (the same idempotency_key → `duplicate`), conflict (stale base_version → the server value+version, never overwritten), revoked device (`DEVICE_REVOKED`), locked assessment (rejected), unassigned assessment (rejected), mixed batch (each op settles independently) — plus device registration (the per-device key returned exactly once) and bootstrap/pull cursor behavior |
+| Duplicate prevention | ✅ 2026-12-04 | `test_applies_and_replays_duplicate` — the applied op's `sync_operations` row is the dedupe record; the re-push answers `duplicate` with the STORED result; the score's version stays 1 (no second apply). Server-side dedupe on the UNIQUE idempotency_key (§13.1's replay mitigation) |
+| Revocation wipe | ✅ 2026-12-04 | Server: `test_rejected_for_revoked_device` (the push answers the revocation shape) + `test_cannot_revoke_foreign_user_device`. Client (the sync engine's vitest suite, 11 tests): a `DEVICE_REVOKED` push outcome or a 403 on pull wipes the ENTIRE store — cache, queue, meta, device identity (`wipes the store when the device is revoked`, `wipes when pull answers 403`) |
+| Offline guards | ✅ 2026-12-04 | `ScoreSheetOffline.test.tsx` — offline, the sheet renders from the local cache (the API never called), saves become §11.2 ops in the queue ("Queue N changes"; the cache's version is `base_version`), and every workflow transition is disabled with the offline hint (§11: offline is score entry only). Same-cell ops collapse to the latest before push (§11.2, engine-tested) |
+
+#### Phase 7 notes and deviations (2026-12-04)
+
+- **The outbox dispatcher from Phase 6's close is the load-bearing seam here too** — document jobs ride it; nothing new needed.
+- **The conflict view's server side** needed one new public seam (`AssessmentService.get_score_cell`) plus `list_assigned_editable` (the cache scope); the sync module calls other modules through service interfaces only.
+- **The §11.4 resolution note** travels as the op's `reason` into `score_changes.reason` + the audit trail.
+- **At-rest encryption is a recorded GAP** (ADR 006): plugin-sql's SQLite is not SQLCipher; interim = minimal cache scope + full revocation wipe + the OS's full-disk encryption. Phase 8's threat-model review closes it (SQLCipher plugin build or stronghold). The `LocalStore` seam confines the swap to one adapter.
+- **The tombstone ledger was not built**: assignment removals surface via bootstrap's wholesale cache replace (the server's scope is the truth; reconciliation is free). The §11.5 tombstone shape stays in the API for when a true ledger is needed.
+- **The Tauri shell** (`apps/desktop/src-tauri`): the window loads the WEB build (`frontendDist: ../../web/dist` — no duplicated UI); the sync engine + the SQLite adapter live in the shared `apps/web/src/sync` module; the platform seam (`isTauri()`) arms the engine only inside Tauri.
+- **Build environment without sudo**: the Tauri Linux deps (webkit2gtk/gtk/cairo dev headers + pkgconf) were assembled into a user-local tree (`~/tauri-deps` — `apt download` + `dpkg -x` + the `.pc` prefix rewrites; PKG_CONFIG_PATH/RUSTFLAGS point cargo there). `cargo check`/`cargo build` run clean. The machine-level install (sudo apt) remains the tidier long-term path.
 
 ---
 
@@ -263,7 +312,131 @@ last-SA API ×3, RLS isolation ×2) · `ruff check` clean · `ruff format --chec
 - Load targets met (500 concurrent teachers; 1,500-student term processing)
 - Pilot checklist signed off
 
-| Pilot checklist | — | — |
+| Criterion | Verified | Command + result |
+| --- | --- | --- |
+| Security review | ✅ 2026-12-08 | The full STRIDE walk + §13.1 controls audit in [`docs/threat-model.md`](../threat-model.md) — **6 gaps found and closed in code**: security-headers middleware, configurable CORS (`MARKBOOK_CORS_ORIGINS`), per-user rate limiting (600/5-min default + 60/5-min sensitive tier, Redis-backed, tested unit + over HTTP), CSV import ceiling (2 MB), Tauri CSP (was `null`), CI hardening (mypy whole-app, pip-audit, npm audit, a web job, a REAL OpenAPI breakage gate replacing the Phase-1 stub). **The review also exposed 2 latent correctness bugs, both fixed**: `verify_chain` never worked (it omitted `actor_ip` from the hashed dict — every event failed verification, latent since Phase 5), and concurrent writes forked the audit hash chain (fixed with a per-school `pg_advisory_xact_lock` + a concurrency regression test). ADR 006's at-rest gap CLOSED (ADR 007: bundled SQLCipher, encryption proven by a Rust test). Full suite: 268 passed |
+| Restore drill | ✅ 2026-12-04 | `infra/runbooks/restore-from-backup.md` — dump 415 KB → restore into a fresh postgres:17 container: **1.94 s, rc=0, `--exit-on-error`**, alembic_version at head, row counts match. **RTO ≈ 10 s** (dev-scale), RPO ≤ 24 h (daily-full) / near-zero (PITR) |
+| Load targets | ⚠️ partial — re-run on staging hardware before signing | `infra/load/RESULTS.md`: k6 rigged end-to-end (seeder through the real API, stateless insert-path script, runner). The write path is CLEAN under load (zero torn rows, conflicts handled correctly, ~60–100 ms per request) but the 2-core dev machine CPU-saturates at ~25 write-rps — the 500-teacher shape needs the spec's stage-1 instances + a multi-core runner |
+| Pilot checklist | ⏸ signed off last | [`10-pilot-rollout-plan.md`](10-pilot-rollout-plan.md) — the gates, the rollout steps, the abort criteria; the user signs |
+
+#### Phase 8 notes and deviations (2026-12-08)
+
+- **The load test found real bugs, which is its job**: the audit-chain fork + the never-working verify_chain (above), plus the pool-sizing evidence that produced the prod compose's pool math.
+- **Deployment**: `infra/compose.prod.yml` (validated) + `infra/DEPLOYMENT.md` — one image, api/worker entrypoints, migrations as a release step, TLS in front, pool budgets under the DB limit.
+- **Runbooks**: the five §15 runbooks live in `infra/runbooks/` (restore, rotate-secrets, revoke-account-or-device, rerun-failed-job, roll-back-release).
+- **Known open items**: the metrics endpoint — BUILT 2026-12-18 (spec §15 list live at `/metrics`; see `tests/api/test_metrics.py`), the staging soak validates it at pilot scale; `retention.cleanup` waits on the school's written policy; pre-commit secret scanning + container-image scanning are staging gates.
+- **2026-12-09, post-close hygiene**: both project repos' git histories were rewritten to remove Claude co-author trailers (the user's requirement); all branch tips verified clean against the live remotes. Historical PR commits (GitHub's read-only `refs/pull/*`) keep their original trailers — they don't feed the contributors graph.
+
+#### Phase 8 reverification record (2026-12-16/17)
+
+A full reverify pass (the user's request: reverify what's built) re-ran every
+gate against the live stack and found + fixed **4 latent defects**, all on
+`markbook_phase_8`:
+
+1. **`store_test.rs` never actually proved encryption.** rusqlite's
+   `Connection::execute()` steps only the FIRST statement of a multi-statement
+   string, so `"CREATE TABLE t …; INSERT INTO t VALUES ('secret-student-name')"`
+   created the table but never inserted — the read-back `SELECT` failed with
+   `QueryReturnedNoRows`. The ADR 007 "Run 2026-12-08: passed" claim was false
+   for this environment. Fixed by splitting into two `execute()` calls; the
+   real contract (no plaintext on disk, no SQLite magic header, right key
+   reads back, wrong key rejected) now genuinely passes in-crate.
+2. **import-linter was RED** (the CI gate the phase gates claimed KEPT):
+   `app.access.router` reached `app.identity.repository` directly (a
+   cross-module-repository violation the contracts forbid), and `contracts.ini`
+   lacked the identity self-import ignore that every other module has, so the
+   `sync → identity.service → identity.repository` edge tripped it too. Fixed:
+   added `IdentityService.get_user()` (a public seam) and routed the router
+   through it; added the missing identity self-import ignore. 4/4 KEPT restored.
+3. **Phase 8-era lint debt**: E501/E402/F401/I001 violations in
+   `assessment/schemas.py` + the rate-limit/throttling/audit-chain tests were
+   unformatted. `ruff check` and `ruff format` now clean.
+4. **E2E correction→v2 flaked** at the 20 s poll window: the correction's
+   document job renders 3 WeasyPrint PDFs behind the publish job's v1 render
+   (~35 s on this 2-core box), so v2 landed after the test gave up. The path
+   was always correct (v2 rows minted with the right reason, job succeeded).
+   Widened the poll to 120 s with a comment.
+
+5. **Refresh-token reuse detection never fired — a stolen rotated session
+   stayed alive** (the most serious finding of the 2026-12-18 whole-project
+   review). The security notes promise "a **rotated** token presented again
+   → the whole session family is revoked, not just the token"
+   (07-security-notes.md), and the code's own docstrings/`FOR UPDATE` comment
+   claim it. It was dead code, two ways:
+   - **Detection**: rotation **overwrote** `refresh_token_hash`, discarding
+     the old hash. A thief who beat the owner to a refresh took the live
+     session; the owner's stale token later matched **no** row →
+     `INVALID_REFRESH`, family never revoked, and the owner's re-login
+     created a *new* session without revoking the thief's.
+   - **Persistence**: every reuse branch raised `ProblemError`, and the
+     `/refresh` router commits only on the success path — so even the
+     revocations that *did* fire were rolled back with the error.
+   Fixed: migration `0008` adds `sessions.previous_refresh_token_hash`;
+   rotation carries the old hash forward; a presented token matching the
+   previous hash resolves as reuse → family revoked + `token_version` bumped;
+   the service commits the revocation itself before raising (so it survives
+   the error). Verified: `tests/unit/test_refresh_reuse.py` (4 tests) covers
+   the canary carry, the replay revoke, the version bump, and persistence
+   after the raise; a two-session race probe shows the same token resolves
+   deterministically to exactly one rotation + one `REFRESH_REUSED` (no
+   double-200). The spec (§7.1, security notes) contract — "treat any reuse
+   response as 'log in again from scratch'" — now actually holds.
+6. **Sync idempotency replay race — documented, not changed** (review
+   finding, 2026-12-18). `SyncService._push_one` reads the op's
+   `idempotency_key` before acting; two simultaneous pushes of the same key
+   both miss, both apply, and the second `_settle` INSERT hits the
+   `idempotency_key` UNIQUE → a 500 instead of §11.3's "clean duplicate".
+   Data is never corrupted (the UNIQUE is the safe backstop; the score write
+   itself is serialized by the assessment FOR UPDATE fix), and the client's
+   retry-after-5xx then replays cleanly, so the blast is a transient error
+   on a same-key race. The deterministic concurrent-replay fix would have to
+   move `_settle` off the outer transaction or trap the IntegrityError
+   inside a savepoint, against the deliberate savepoint/outer-commit
+   structure; left as a documented edge for the pilot (keys are per-op
+   client-generated, so the race needs two devices same-key simultaneously).
+
+**A second pass of the whole-project review (2026-12-18)** read the
+remaining un-reviewed modules — grading engine + jobs, the documents
+storage/render/jobs path, audit, workflow, the platform primitives
+(outbox, job_queue, idempotency, throttling, redis_cache, config,
+pagination, db) — and found + fixed three more:
+
+7. **Document HTML was interpolated unescaped** (documents/render.py). The
+   report-card/transcript builders spliced school/student/subject/term
+   names and assessment labels straight into the HTML. A real-world name
+   like `St. Mary & Sons` produced non-conforming HTML (WeasyPrint can
+   refuse or mangle it), and `<...>` text in a name was swallowed as a tag.
+   Fixed: every user-supplied field now goes through `html.escape`; new
+   `tests/unit/test_document_render.py` (3 tests) pins the escaping for
+   both document kinds. There were **no render tests before**.
+8. **The compose worker could never boot** (infra/compose.dev.yml). The
+   `worker` service mounted `../apps:/app`, shadowing the image's
+   `/app/worker.py` and `/app/src` with a directory layout that has neither
+   — the container died on `python: can't open file '/app/worker.py'`.
+   The API service's `../apps/api:/app` mount was correct; the worker's was
+   not. Fixed to the two precise mounts: `apps/api/src → /app/src` and
+   `apps/worker/worker.py → /app/worker.py`. Verified: the rebuilt worker
+   container reports `worker_started` and drains the queue.
+9. **Throttling docstrings overclaimed** (platform/throttling.py). The
+   module/function docstrings promised "exponential backoff"; the code sets
+   the counter's TTL only on the FIRST failure, so the lockout window is
+   fixed. That is safe (attempts during lockout are rejected up front, so a
+   locked account can't arm itself higher; the tests pin counters + reset on
+   success) — but the docs described behavior the code doesn't have. Fixed
+   the docstrings to describe what actually happens; **no behavior change**.
+   Also on this pass: the dev DB's `alembic_version` table was owned by the
+   app role (created before the §5 ops-role migration rule) — `upgrade_dev`
+   would keep failing on 0008 as `markbook_ops`. Ownership was transferred
+   to ops so migrations run as the documented role.
+
+Measured on 2026-12-18 after the fixes: **API suite 283 passed** (exit 0;
+includes the 4 refresh-reuse, 1 academic-guard and 3 render tests),
+**web vitest 51/51**, **web build green**, **ruff clean**, **mypy clean
+(85 files)**, **import-linter 4/4 KEPT**, **Playwright E2E 4/4** (re-run
+2026-12-18 after migration `0008` was applied to the dev DB — the E2E
+login's 500 from the missing `previous_refresh_token_hash` column is gone;
+the walk re-confirms grid entry → submit → review → approve/lock with
+step-up → publish with MFA → correction→v2 superseding documents).
 
 ---
 

@@ -1,0 +1,153 @@
+/**
+ * Devices screen (Phase 7, spec §11.1): register a device for offline work,
+ * see your registered devices, revoke one. The per-device key is shown
+ * EXACTLY ONCE — the registration response is its only delivery — so the
+ * page makes the copy affordance unmissable.
+ *
+ * Self-service: any signed-in actor registers/revokes their OWN devices;
+ * the backend enforces ownership independently (the UI merely mirrors it).
+ */
+import type { components } from "@markbook/api-client";
+import { useState, type FormEvent } from "react";
+
+import { api } from "../api/client";
+import { problemMessage } from "../api/problem";
+import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
+import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+
+type DeviceItem = components["schemas"]["DeviceListItem"];
+
+export function DevicesPage() {
+  const devicesQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/sync/devices", {})),
+    [],
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [freshKey, setFreshKey] = useState<string | null>(null);
+
+  if (devicesQ.loading) return <Loading label="Loading devices…" />;
+  if (devicesQ.error) return <ErrorBanner message={devicesQ.error} />;
+
+  const devices = devicesQ.data ?? [];
+
+  async function register(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await unwrap(
+        api.POST("/api/v1/sync/devices/register", {
+          body: {
+            label: String(data.get("label") ?? "") || undefined,
+            platform: String(data.get("platform") ?? "") || undefined,
+          },
+        }),
+      );
+      setFreshKey(res.device_key);
+      setNotice(
+        `Device registered (${res.device_id.slice(0, 8)}…). Copy the key now — it is never shown again.`,
+      );
+      form.reset();
+      devicesQ.reload();
+    } catch (err) {
+      setError(problemMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revoke(deviceId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(api.POST("/api/v1/sync/devices/{device_id}/revoke", {
+        params: { path: { device_id: deviceId } },
+      }));
+      devicesQ.reload();
+    } catch (err) {
+      setError(problemMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section>
+      <h2>Devices</h2>
+      <p className="hint">
+        Register a device to work offline. Revoking a device makes it wipe its
+        local data the next time it contacts the server.
+      </p>
+
+      <Panel title="Register a device">
+        <form onSubmit={register} className="inline-form">
+          <Field label="Label">
+            <input name="label" placeholder="Staff laptop" maxLength={100} />
+          </Field>
+          <Field label="Platform">
+            <input name="platform" placeholder="windows / mac / linux" maxLength={50} />
+          </Field>
+          <button type="submit" disabled={busy}>
+            Register
+          </button>
+        </form>
+        {freshKey && (
+          <div role="status" className="device-key">
+            <p>
+              <strong>
+                Device {notice ?? "registered"} — copy the key now; it is never shown again:
+              </strong>
+            </p>
+            <code>{freshKey}</code>
+          </div>
+        )}
+        {notice && !freshKey && <p role="status">{notice}</p>}
+      </Panel>
+
+      {error && <ErrorBanner message={error} />}
+
+      <Panel title={`${devices.length} devices`}>
+        {devices.length === 0 ? (
+          <Empty label="No devices registered yet." />
+        ) : (
+          <DataTable headers={["Label", "Platform", "Registered", "Last seen", "Status", ""]}>
+            {devices.map((d: DeviceItem) => (
+              <tr key={d.id}>
+                <td>{d.label ?? "—"}</td>
+                <td>{d.platform ?? "—"}</td>
+                <td>{new Date(d.registered_at).toLocaleDateString()}</td>
+                <td>
+                  {d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : "never"}
+                </td>
+                <td>
+                  {d.revoked_at ? (
+                    <span className="state-badge state-locked">revoked</span>
+                  ) : (
+                    <span className="state-badge state-draft">active</span>
+                  )}
+                </td>
+                <td>
+                  {!d.revoked_at && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void revoke(d.id)}
+                      aria-label={`Revoke ${d.label ?? d.id}`}
+                    >
+                      Revoke
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </DataTable>
+        )}
+      </Panel>
+    </section>
+  );
+}

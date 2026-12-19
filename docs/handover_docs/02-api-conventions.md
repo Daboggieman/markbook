@@ -40,6 +40,7 @@ Use RFC 7807 problem details. Stable machine codes:
 | `POSSIBLE_DUPLICATE` | Student duplicate detection hit |
 | `RATE_LIMITED` | Throttle triggered |
 | `ASSESSMENT_NOT_EDITABLE` | Score edit on a locked assessment |
+| `DEVICE_REVOKED` | Sync push from a revoked device (Phase 7, §11.3) — the client wipes its local store on this |
 
 The error-format helper lives in `platform`. Never inline it.
 

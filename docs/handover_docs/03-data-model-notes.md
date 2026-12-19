@@ -52,3 +52,16 @@ history. `DELETE` routes for academic entities do not exist and should not be ad
 
 Never float, never integer cents. The calculation engine uses Python `Decimal`; the column is
 `NUMERIC(6,2)`; the two agree.
+## sync_operations is the dedupe ledger, not just a log (Phase 7, 2026-12-04)
+
+Migration `0007`. One row per pushed op, `idempotency_key` UNIQUE — the duplicate check is a
+lookup of this table, and a retried op replays the STORED result (status + result payload)
+instead of re-applying. `status` is `VARCHAR(20)` with a CHECK constraint rather than a
+SQLAlchemy enum so the migration's DDL and the model cannot disagree; the allowed set is
+`applied | conflict | rejected | duplicate` (`SYNC_OP_STATUSES` in `sync/models.py`). The
+ledger row is written in the OUTER transaction, deliberately outside the per-op savepoint —
+a rejected op must still leave its record.
+
+`devices` (identity's table from Phase 1) gained `last_seen_at` touching in Phase 7:
+`get_active_device` updates it on every authenticated push, so a stale-but-not-revoked
+device is visible in the DevicesPage.

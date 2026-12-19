@@ -76,8 +76,34 @@ class IdentityRepository:
         return session
 
     async def get_session_by_refresh_hash(self, refresh_token_hash: bytes) -> Session | None:
+        # FOR UPDATE serialises concurrent refreshes: two requests racing on
+        # the SAME (still-valid) token would otherwise both read the original
+        # hash, both rotate, and both return 200 — the client then stores one
+        # token while the row holds the other, and the next refresh reads as
+        # reuse and revokes the family. Locked: exactly one rotation commits;
+        # the loser re-reads the committed row, misses the (rotated) current
+        # hash, and falls through to the prev-hash probe in the service, where
+        # it resolves as reuse → family revoked (the spec'd replay contract,
+        # 07-security-notes.md: "treat any reuse-detected response as 'log in
+        # again from scratch'"). The lock is what makes that resolution
+        # deterministic rather than a stale-read double-rotation.
         result = await self._s.execute(
-            select(Session).where(Session.refresh_token_hash == refresh_token_hash)
+            select(Session)
+            .where(Session.refresh_token_hash == refresh_token_hash)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
+    async def get_session_by_prev_refresh_hash(
+        self, prev_refresh_token_hash: bytes
+    ) -> Session | None:
+        """Find a session whose immediately-rotated-away hash is `prev`.
+        A hit means the presented token was already rotated — reuse (§7.1:
+        the whole session family is revoked, not just the token)."""
+        result = await self._s.execute(
+            select(Session)
+            .where(Session.previous_refresh_token_hash == prev_refresh_token_hash)
+            .with_for_update()
         )
         return result.scalar_one_or_none()
 
@@ -121,3 +147,17 @@ class IdentityRepository:
         await self._s.execute(
             update(Device).where(Device.id == device_id).values(revoked_at=datetime.now(UTC))
         )
+
+    async def touch_device(self, device: Device) -> None:
+        from datetime import UTC, datetime
+
+        device.last_seen_at = datetime.now(UTC)
+        await self._s.flush()
+
+    async def list_devices(self, *, user_id: UUID, school_id: UUID) -> list[Device]:
+        result = await self._s.execute(
+            select(Device)
+            .where(Device.user_id == user_id, Device.school_id == school_id)
+            .order_by(Device.registered_at)
+        )
+        return list(result.scalars().all())

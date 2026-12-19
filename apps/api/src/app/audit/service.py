@@ -56,9 +56,21 @@ class AuditService:
         self._last_hash: bytes | None = None
 
     async def _last_stored_hash(self, school_id: UUID) -> bytes | None:
-        """The most recent stored hash for the school (chain head), if any."""
+        """The most recent stored hash for the school (chain head), if any.
+
+        The tail read runs under a per-school transaction advisory lock: two
+        concurrent writers would otherwise BOTH read the same head and fork
+        the chain (both events claiming the same prev_hash), and verify_chain
+        would flag a break. The lock serializes chain appends per school —
+        the tamper-evident design's explicit cost (~25 write-rps per school
+        on the dev box; the load test measured the ceiling this lock sets).
+        """
         from sqlalchemy import text as _text
 
+        await self._s.execute(
+            _text("SELECT pg_advisory_xact_lock(hashtext(:chain))"),
+            {"chain": f"audit-chain:{school_id}"},
+        )
         result = await self._s.execute(
             _text(
                 "SELECT hash FROM audit_events WHERE school_id = :sid "
@@ -126,7 +138,7 @@ class AuditService:
 
         result = await self._s.execute(
             _text(
-                "SELECT id, school_id, at, actor_id, action, entity_type, entity_id, "
+                "SELECT id, school_id, at, actor_id, actor_ip, action, entity_type, entity_id, "
                 "before, after, reason, request_id, prev_hash, hash "
                 "FROM audit_events WHERE school_id = :sid ORDER BY at ASC, id ASC"
             ).bindparams(sid=school_id)
@@ -141,6 +153,7 @@ class AuditService:
                 row_school,
                 at,
                 actor_id,
+                actor_ip,
                 action,
                 entity_type,
                 entity_id,
@@ -152,10 +165,15 @@ class AuditService:
                 stored_hash,
             ) = row
 
+            # This dict MUST mirror write()'s event_dict field-for-field —
+            # the chain only verifies when both sides hash the same shape.
+            # (verify_chain omitted actor_ip until the Phase 8 load-test work
+            # exposed it: every event failed verification.)
             event_dict = {
                 "school_id": str(row_school) if row_school else None,
                 "at": at,
                 "actor_id": str(actor_id) if actor_id else None,
+                "actor_ip": actor_ip,
                 "action": action,
                 "entity_type": entity_type,
                 "entity_id": str(entity_id) if entity_id else None,

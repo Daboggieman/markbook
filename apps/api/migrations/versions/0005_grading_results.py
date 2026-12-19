@@ -51,9 +51,7 @@ def upgrade() -> None:
         """
     )
     op.execute("CREATE INDEX ix_grading_schemes_school_id ON grading_schemes (school_id)")
-    op.execute(
-        "CREATE INDEX ix_grading_schemes_school_name ON grading_schemes (school_id, name)"
-    )
+    op.execute("CREATE INDEX ix_grading_schemes_school_name ON grading_schemes (school_id, name)")
 
     # --- result_processing_runs ---------------------------------------------
     op.execute(
@@ -77,8 +75,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE INDEX ix_result_processing_runs_school_id "
-        "ON result_processing_runs (school_id)"
+        "CREATE INDEX ix_result_processing_runs_school_id ON result_processing_runs (school_id)"
     )
     op.execute(
         "CREATE INDEX ix_result_processing_runs_school_assessment "
@@ -106,12 +103,9 @@ def upgrade() -> None:
         )
         """
     )
+    op.execute("CREATE INDEX ix_processed_results_school_id ON processed_results (school_id)")
     op.execute(
-        "CREATE INDEX ix_processed_results_school_id ON processed_results (school_id)"
-    )
-    op.execute(
-        "CREATE INDEX ix_processed_results_school_run "
-        "ON processed_results (school_id, run_id)"
+        "CREATE INDEX ix_processed_results_school_run ON processed_results (school_id, run_id)"
     )
 
     # --- RLS on every tenant table ---------------------------------------

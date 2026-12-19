@@ -39,6 +39,18 @@ class PeopleRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_student_for_update(self, school_id: UUID, student_id: UUID) -> Student | None:
+        """Row-locked read for the update/archive mutators (same discipline as
+        `lock_assessment_for_scores`): serialises concurrent edits so the
+        re-read sees the committed version and the stale writer gets 409
+        instead of silently overwriting."""
+        result = await self._s.execute(
+            select(Student)
+            .where(Student.school_id == school_id, Student.id == student_id)
+            .with_for_update()
+        )
+        return result.scalar_one_or_none()
+
     async def list_students(
         self,
         *,
@@ -118,6 +130,7 @@ class PeopleRepository:
         return list(result.scalars().all())
 
     async def update_student(self, student: Student) -> Student:
+        student.version += 1
         self._s.add(student)
         await self._s.flush()
         return student
@@ -126,6 +139,7 @@ class PeopleRepository:
         """Archive (spec §6: no hard deletes). Enrolments are untouched."""
         student.status = "archived"
         student.archived_at = datetime.now(UTC)
+        student.version += 1
         await self._s.flush()
         return student
 

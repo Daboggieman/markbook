@@ -1,9 +1,10 @@
-# Current state — 2026-11-11
+# Current state — 2026-12-17
 
-> **Working branch: `markbook_phase_4`** (cut from the `markbook_phase_3` tip `4a8c23c`,
-> 2026-11-11, at Phase 4 start). Phase 3 lives on `markbook_phase_3`; Phase 2 on
-> `markbook_phase_2`; Phase 1 on `markbook_phase_1`; Phase 0 on `markbook_phase_0` / `master` (PR #1).
-> Next: Phase 5 — workflow, locking, publication, documents.
+> **Working branch: `markbook_phase_8`** (cut from the Phase 7 tip, 2026-12-08, at Phase 8
+> start). Phase 7 lives on `markbook_phase_7`; Phase 6 on `markbook_phase_6`; Phase 5 on
+> `markbook_phase_5`; Phase 4 on `markbook_phase_4`; Phase 3 on `markbook_phase_3`; Phase 2 on
+> `markbook_phase_2`; Phase 1 on `markbook_phase_1`; Phase 0 on `markbook_phase_0` (PR #1).
+> In progress: Phase 8 — hardening and pilot (security + drill + load rig done; staging soak, staging load re-run, and the pilot sign-off remain). **2026-12-16/17 full reverify: 268 API + 51 web + 4/4 E2E + all gates green; 4 latent defects found and fixed (see the acceptance doc).**
 
 ## Phase board
 
@@ -14,10 +15,10 @@
 | 2 — People and academic structure | ✅ **COMPLETE** | 2026-11-02 | All exit criteria verified live: full suite **83 passed** (incl. 25 testcontainer tests), ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 3 — Assessment templates and score entry | ✅ **COMPLETE** | 2026-11-06 | All exit criteria verified live: full suite **125 passed** (incl. 42 testcontainer tests), ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 | 4 — Calculation engine and processing | ✅ **COMPLETE** | 2026-11-11 | All exit criteria verified live: full suite **193 passed** (incl. 77 testcontainer-gated tests), coverage on `app.grading` **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
-| 5 — Workflow, locking, publication, documents | not started | — | |
-| 6 — Web client | not started | — | |
-| 7 — Desktop client and sync | not started | — | |
-| 8 — Hardening and pilot | not started | — | |
+| 5 — Workflow, locking, publication, documents | ✅ **COMPLETE** | 2026-11-13 | All exit criteria verified live: full suite **243 passed** (exit 0), coverage grading **96%** / access **99%** / workflow **96%**, ruff/mypy/import-linter clean — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
+| 6 — Web client | ✅ **COMPLETE** | 2026-12-02 | All exit criteria verified live: **Playwright E2E 4/4** (the full §16 walk over the real app+API+worker: grid entry→submit, review→approve→lock with step-up, publish with re-auth+MFA TOTP, correction→v2 documents) + component tests **33/33** + API suite **247 passed** + build green — see [`09-phase-acceptance.md`](09-phase-acceptance.md). The walk surfaced and fixed **8 real bugs** (refresh-token delivery+rotation race, MFA enrolment persistence, logout permission gate, 401-interceptor vs step-up, worker model registry, missing worker extra, **missing outbox dispatcher**, document version race) + MinIO undistributable → dev FS storage |
+| 7 — Desktop client and sync | ✅ **COMPLETE** | 2026-12-04 | All exit criteria verified live: sync suite **14/14** (§14's list: duplicates, retry-identical replay, conflicts, revoked device/permission, locked assessment, stale base_version), API **261 passed**, web **51/51** (the sync engine + the offline score sheet + device management), Tauri shell **builds** (the window loads the web build; the sync engine + SQLite store live in the shared `apps/web/src/sync`), revocation wipe engine-tested, online-only gates offline-tested — see [`09-phase-acceptance.md`](09-phase-acceptance.md) + [ADR 006](../adr/006-desktop-local-store.md) (at-rest encryption was flagged as the Phase 8 gap; **closed by [ADR 007](../adr/007-desktop-sqlcipher-store.md)**) |
+| 8 — Hardening and pilot | 🔶 **IN PROGRESS** | 2026-12-08 | Security review ✅ (6 gaps closed, 2 latent audit-chain bugs fixed, ADR 006 closed by ADR 007 — bundled SQLCipher), restore drill ✅ (RTO ≈ 10 s, recorded), load rig ✅ + results **partial** (the write path is clean; the 2-core dev box can't produce the 500-teacher shape — staging re-run owns the sign-off), prod compose + 5 runbooks + pilot plan ✅. **2026-12-16/17 reverify: 268 API + 51 web + 4/4 E2E + ruff/mypy/format/import-linter green; 4 latent defects fixed (store_test never proved encryption until split into two execute() calls; import-linter was red — access router reached identity.repository directly + missing identity self-import ignore; Phase 8-era lint debt; E2E v2 poll too tight for the CPU-bound render).** **2026-12-18 whole-project review: refresh-reuse control was dead code — now actually revokes rotated-away replay (migration 0008 + tests); render HTML now escapes user-supplied names (was broken by `&`/`<` in real names); compose worker mount shadowed the image (could never boot) — fixed; throttling docstrings corrected to reality; sync replay race documented; API suite 283 + 51 web + ruff/mypy/import-linter green; migration `0008` applied to the dev DB (schema `public` still DB-owner; ops granted `CREATE` on it so migrations can build indexes) and **Playwright E2E re-run 4/4** — the login 500 from the missing `previous_refresh_token_hash` is gone.** Remaining: the staging soak, the load re-run on real hardware, the pilot sign-off — see [`09-phase-acceptance.md`](09-phase-acceptance.md) |
 
 ### Phase 0 verification step (2026-10-24)
 
@@ -47,6 +48,54 @@
 sit in [`09-phase-acceptance.md`](09-phase-acceptance.md) as PENDING.
 
 **Result: Partial — local gates green, Docker-dependent gates pending.**
+
+## Phase 5 status — COMPLETE 2026-11-13
+
+All Phase 5 deliverables are built and all exit criteria verified live (full suite
+**243 passed**, exit 0). Sign-off detail and the two Phase 1 model bugs the coverage
+gate exposed are in [`09-phase-acceptance.md`](09-phase-acceptance.md).
+
+### Deliverables
+
+| Deliverable | Status | Evidence |
+|---|---|---|
+| State machine with configurable stages | ✅ Built | `workflow/models.py` + `workflow/service.py`; definitions upsertable (stages replaced on save); unknown state rejected |
+| §10 transition table (8 edges) | ✅ Built + tested | `TRANSITIONS` in `workflow/service.py`; permission/guard/reason/document_job flags mirror the spec table row-for-row (`test_transitions_table.py`) |
+| Approval records | ✅ Built | One from→to record per transition in the same transaction; 5 pairs asserted on the full walk |
+| Step-up auth + MFA on publish | ✅ Built | `require_reauth()` (300s window) on lock; +`reauth_mfa` claim on publish; REAUTH_REQUIRED / MFA_REQUIRED / expired-window all over real HTTP |
+| Publication + PDF generation job | ✅ Built | `documents/jobs.py` — worker entry points with `_renderer`/`_storage_factory` seams; enqueue on the publish transition (ADR 005) |
+| Report cards + transcripts | ✅ Built | report cards per published assessment; transcripts collect every published term ordered; download via presigned URL + audit |
+| Correction versioning | ✅ Built | `published_documents` INSERT-only; corrections force vN+1 with `supersedes_id` + `correction_reason` |
+| RLS on the three Phase 5 tables | ✅ Verified live | `tests/security/test_phase5_rls.py` — cross-tenant reads blocked through the app role |
+| Audit trail per action (exit criterion) | ✅ Verified live | full walk asserts audit actions + both outbox topics inside each transition transaction |
+
+### Exit criteria
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Every illegal transition rejected | ✅ Verified live | `TestIllegalTransitions` — 409 INVALID_STATE_TRANSITION on every out-of-table action from every state |
+| Edits blocked after submit | ✅ Verified live | 409 while submitted; editable again after return with `base_version` optimistic concurrency |
+| Published documents immutable; corrections supersede | ✅ Verified live | identical re-run generates 0 / skips 3; correction v2 supersedes v1, v1 untouched |
+| Every action in the audit log | ✅ Verified live | audit + outbox asserted per transition; download audited too |
+
+**Measured gates, 2026-11-13 (final)** (run from `apps/api` with `.venv`):
+`ruff check` clean (src+tests) · `ruff format` clean (114 files) ·
+`mypy src/app` → Success (79 files) · `lint-imports` 4/4 KEPT ·
+`pytest tests` → **243 passed**, exit 0 · coverage grading **96%** / access **99%** /
+workflow **96%** against the ≥90% gate on all three (05-testing-strategy.md).
+
+### Phase 5 notes
+
+- **The access coverage gate found two Phase 1 model/migration drifts** (both fixed):
+  `UserRole` lacked `school_id` (NOT NULL in migration 0002 — any ORM insert would
+  violate it) and `RolePermission.scope_type` was `String(20)` against the
+  `scopetype` enum (VARCHAR param refused). Neither had ever been exercised — no
+  roles API exists yet; all seeds use raw SQL. Detail in the acceptance doc.
+- `scores.edit` (edit-after-submit gating, carried from Phase 3's note) landed here:
+  submitted blocks score writes (409), returned allows them with optimistic
+  concurrency.
+- Reauth deliberately has no lockout/throttling (contrast login) — flagged for the
+  Phase 8 hardening review.
 
 ## Phase 2 status — COMPLETE 2026-11-02
 
@@ -188,8 +237,8 @@ the fixes the live run required are in [`09-phase-acceptance.md`](09-phase-accep
 | roles, permissions (seeded), role/user junctions | ✅ Seeded on `upgrade head` | `permissions` 28 rows + Super Admin role with all perms |
 | Authorization engine + `require()` dependency | ✅ Built | `access/service.py`, `access/dependency.py` |
 | Route-coverage guard (`@public` marker) | ✅ Built + tested | `test_route_coverage.py` |
-| Login throttling + lockout (Redis) | ✅ Built | `platform/throttling.py`, 6 unit tests pass |
-| Refresh rotation + reuse detection | ✅ Built | `service.py`; reuse revokes session family, bumps token_version |
+| Login throttling + lockout (Redis) | ✅ Built | `platform/throttling.py`, 6 unit tests pass; docstrings corrected 2026-12-18 to match behavior (TTL armed on first failure, fixed window — safe, no exponential backoff despite earlier doc claim) |
+| Refresh rotation + reuse detection | ✅ Built + tested | `service.py`; reuse revokes session family, bumps token_version; real replay detection via `sessions.previous_refresh_token_hash` (migration `0008`), pinned by `tests/unit/test_refresh_reuse.py` |
 | MFA (TOTP setup/verify) | ✅ Built | `identity/router.py` endpoints |
 | Super Admin protections (API + DB trigger) | ✅ Built | `service.py` guard + `protect_super_admin()` trigger in `0002` |
 | Audit service with SHA-256 hash chain | ✅ Built | `audit/service.py`; 6 unit tests pass |
@@ -226,6 +275,7 @@ Fixes applied to `infra/compose.dev.yml` to unblock local dev:
 | Ports 5432/6379/8000 occupied by existing containers/services | Remapped postgres → `:5433`, redis → `:6380`, api → `:8001` |
 | Compose `dockerfile` paths (`docker/api.Dockerfile`) resolved outside repo root | Copied Dockerfiles to `infra/api.Dockerfile` and `infra/worker.Dockerfile`; compose updated to `infra/*.Dockerfile` |
 | Compose env vars (`DATABASE_URL`, `REDIS_URL`, …) ignored by `platform/config.py` (reads `MARKBOOK_*`) | All env vars prefixed `MARKBOOK_` in compose |
+| Worker service mount shadowed the image (**found 2026-12-18**): `../apps:/app` covered `/app/worker.py` + `/app/src` with a layout containing neither, so the container died on `can't open file '/app/worker.py'`. The API's `../apps/api:/app` mount was fine | Worker now mounts the two precise paths the image builds: `../apps/api/src:/app/src` and `../apps/worker/worker.py:/app/worker.py` — verified `worker_started` in the rebuilt container |
 
 Phase 0 gates (live Docker):
 - ✅ Health endpoint → `{"status":"ok","environment":"dev","database":"ok"}`

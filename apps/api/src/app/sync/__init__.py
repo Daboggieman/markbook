@@ -1,1 +1,1 @@
-"""Sync module — see docs/build_docs/01-architecture-and-stack.md for its boundaries."""
+"""Sync module — offline desktop push/pull (Phase 7, spec §11)."""

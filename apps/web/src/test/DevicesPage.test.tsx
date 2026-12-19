@@ -1,0 +1,144 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { components } from "@markbook/api-client";
+
+import { api } from "../api/client";
+import type { Profile } from "../api/auth";
+import { AuthContext, type AuthState } from "../auth/AuthContext";
+import { DevicesPage } from "../pages/DevicesPage";
+
+type DeviceItem = components["schemas"]["DeviceListItem"];
+
+vi.mock("../api/client", () => ({
+  api: { GET: vi.fn(), POST: vi.fn() },
+  tokens: { access: null, refresh: null, clear: vi.fn() },
+  API_BASE_URL: "http://test",
+}));
+
+const mockedGet = vi.mocked(api.GET);
+const mockedPost = vi.mocked(api.POST);
+
+const D1 = "00000000-0000-7000-8000-0000000000d1";
+const D2 = "00000000-0000-7000-8000-0000000000d2";
+
+const activeDevice = {
+  id: D1,
+  label: "Staff laptop",
+  platform: "linux",
+  registered_at: "2026-12-01T09:00:00Z",
+  last_seen_at: "2026-12-02T08:00:00Z",
+  revoked_at: null,
+} as DeviceItem;
+
+const revokedDevice = { ...activeDevice, id: D2, label: "Old tablet", revoked_at: "2026-12-02T07:00:00Z" } as DeviceItem;
+
+function mockGets(devices: DeviceItem[]) {
+  mockedGet.mockImplementation((path: never) => {
+    const p = path as string;
+    if (p === "/api/v1/sync/devices")
+      return Promise.resolve({ data: devices, error: undefined, response: new Response() } as never);
+    return Promise.reject(new Error(`unexpected GET ${p}`));
+  });
+}
+
+function renderDevices() {
+  const auth: AuthState = {
+    profile: {
+      user_id: "00000000-0000-7000-8000-0000000000aa",
+      school_id: "00000000-0000-7000-8000-0000000000aa",
+      email: "t@x.local",
+      username: "teacher",
+      is_super_admin: false,
+      roles: [],
+      effective_permissions: [],
+    } as Profile,
+    booting: false,
+    login: async () => {},
+    logout: async () => {},
+  };
+  render(
+    <AuthContext.Provider value={auth}>
+      <DevicesPage />
+    </AuthContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+describe("DevicesPage", () => {
+  it("lists devices with status and hides revoke for revoked ones", async () => {
+    mockGets([activeDevice, revokedDevice]);
+    renderDevices();
+
+    expect(await screen.findByRole("cell", { name: "Staff laptop" })).toBeTruthy();
+    expect(screen.getByRole("cell", { name: "Old tablet" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revoke Staff laptop" })).toBeTruthy();
+    // revoked devices offer no revoke button
+    expect(screen.queryByRole("button", { name: "Revoke Old tablet" })).toBeNull();
+  });
+
+  it("registers a device and shows the key exactly once, with a copy warning", async () => {
+    mockGets([]);
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValue({
+      data: { device_id: D1, device_key: "a".repeat(64), registered_at: "2026-12-02T09:00:00Z" },
+      error: undefined,
+      response: new Response(),
+    } as never);
+    renderDevices();
+
+    await user.type(await screen.findByPlaceholderText("Staff laptop"), "New laptop");
+    await user.click(screen.getByRole("button", { name: "Register" }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith("/api/v1/sync/devices/register", {
+        body: { label: "New laptop", platform: undefined },
+      }),
+    );
+    const status = await screen.findByRole("status");
+    expect(status).toHaveTextContent("never shown again");
+    expect(screen.getByText("a".repeat(64))).toBeTruthy();
+  });
+
+  it("revokes an active device", async () => {
+    mockGets([activeDevice]);
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValue({
+      data: { revoked: true },
+      error: undefined,
+      response: new Response(),
+    } as never);
+    renderDevices();
+
+    await user.click(await screen.findByRole("button", { name: "Revoke Staff laptop" }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith("/api/v1/sync/devices/{device_id}/revoke", {
+        params: { path: { device_id: D1 } },
+      }),
+    );
+  });
+
+  it("surfaces a failure banner when registration fails", async () => {
+    mockGets([]);
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValue({
+      data: undefined,
+      error: {
+        type: "https://markbook.example/problems/validation_error",
+        title: "Validation Error",
+        status: 400,
+        code: "VALIDATION_ERROR",
+        detail: "Device limit reached",
+      },
+      response: new Response(),
+    } as never);
+    renderDevices();
+
+    await user.click(await screen.findByRole("button", { name: "Register" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Device limit reached");
+  });
+});
