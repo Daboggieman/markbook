@@ -487,6 +487,34 @@ idempotency` 41%, `documents/storage` 48%, `platform/logging` 53% (each is
 exercised only indirectly today — idempotency via the grading/import
 paths, storage via render+jobs, logging via middleware).
 
+**A fourth pass (2026-12-19 overnight) targeted those three still-thin
+modules directly and surfaced ONE genuine decision, left to the owner.**
+Build-doc §8 (API conventions) requires an `Idempotency-Key` on "all POSTs
+that create or transition", stored 24 h in Redis; `platform/idempotency.py`
+implements exactly that contract. A repo-wide check found the helpers have
+**zero call sites in `src`**: no route requires or honors the header, no
+client (`packages/api-client` generated schema or `apps/web`) sends one,
+and the only enforced idempotency path is the separate durable
+`sync_operations` dedupe (Phase 7). Same for `platform/logging.scrub()` —
+a documented denylist scrubber with no caller; today that is a docstring
+gap, not a leak, because every log call site passes machine fields only
+(method/path/status/job_id/code/error strings) — no email/password/token/
+dob/phone/address key reaches the logger. The LIVE consequence of the
+un-wired idempotency: the retry-prone 202 long-ops
+(`POST /assessments/{id}/process`, `POST /assessments/{id}/scores/import`,
+`POST /documents/report-cards`, `POST /documents/transcripts`) can be
+double-enqueued on a client retry, because no key dedupes an identical
+re-submit. Options for the owner: **(A)** require the key on every
+create/transition POST — contract change; regenerate the TS client, update
+the web app and all call sites plus tests; **(B)** honor an OPTIONAL key on
+the four long-ops only — backward compatible, the client adds keys where
+retries matter; **(C)** rely on the existing constraint-based idempotency
+(optimistic-concurrency 409s, duplicate guards, state-machine 409s, durable
+sync dedupe) and delete the dead module. Nothing was decided — the module's
+documented contract is now pinned by direct unit tests
+(tests/unit/test_idempotency.py) so any of the three is cheap and safe to
+do later.
+
 ---
 
 ## Phase 0 delivered files (2026-10-24)
