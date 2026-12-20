@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Header, Query
 
 from app.access.dependency import authenticated, get_actor_db
 from app.access.service import Actor
+from app.platform.idempotency import require_idempotency_key
 from app.sync import schemas
 from app.sync.service import SyncService
 
@@ -24,6 +25,7 @@ router = APIRouter(prefix="/sync", tags=["sync"])
 @router.post("/devices/register", response_model=schemas.DeviceRegisterResponse, status_code=201)
 async def register_device(
     body: schemas.DeviceRegisterRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> schemas.DeviceRegisterResponse:
@@ -52,6 +54,7 @@ async def list_devices(
 @router.post("/devices/{device_id}/revoke", response_model=dict[str, bool])
 async def revoke_device(
     device_id: uuid.UUID,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, bool]:

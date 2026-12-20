@@ -27,6 +27,7 @@ from app.access.dependency import get_actor_db, require
 from app.access.service import Actor
 from app.grading import schemas
 from app.grading.service import GradingService
+from app.platform.idempotency import idempotent_response, require_idempotency_key
 
 router = APIRouter(tags=["grading"])
 
@@ -37,6 +38,7 @@ router = APIRouter(tags=["grading"])
 @router.post("/grading-schemes", response_model=schemas.SchemeResponse, status_code=201)
 async def create_scheme(
     body: schemas.SchemeCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
@@ -73,6 +75,7 @@ async def get_scheme(
 @router.post("/grading-schemes/{scheme_id}/activate", response_model=schemas.SchemeResponse)
 async def activate_scheme(
     scheme_id: UUID,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
@@ -92,25 +95,35 @@ async def activate_scheme(
 async def process_results(
     assessment_id: UUID,
     body: schemas.ProcessRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.process")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, str]:
     """Queue result processing (202 â€” async, spec Â§8). The body names the
     scheme VERSION to use; the template version is the one the assessment
     pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
-    job's progress is at GET /jobs/{job_id}."""
-    service = GradingService(session)
-    job, run = await service.enqueue_process(actor.school_id, assessment_id, body.scheme_id, actor)
-    await session.commit()
+    job's progress is at GET /jobs/{job_id}.
 
-    from app.platform.job_queue import enqueue_job
+    Idempotent: a retry with the same key and body returns the stored 202
+    (the original run) instead of enqueueing a second processing job."""
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = GradingService(session)
+        job, run = await service.enqueue_process(
+            actor.school_id, assessment_id, body.scheme_id, actor
+        )
+        await session.commit()
 
-    await enqueue_job(job.id, "process_results")
-    return {
-        "job_id": str(job.id),
-        "run_id": str(run.id),
-        "status_url": f"/api/v1/jobs/{job.id}",
-    }
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "process_results")
+        return 202, {
+            "job_id": str(job.id),
+            "run_id": str(run.id),
+            "status_url": f"/api/v1/jobs/{job.id}",
+        }
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.get(

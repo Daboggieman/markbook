@@ -25,6 +25,7 @@ from app.audit.service import AuditService
 from app.documents import schemas
 from app.documents.service import DocumentService
 from app.platform.errors import NOT_FOUND, ProblemError
+from app.platform.idempotency import idempotent_response, require_idempotency_key
 from app.workflow.models import DOCUMENT_KINDS, PublishedDocument
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -33,37 +34,54 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 @router.post("/report-cards", status_code=202)
 async def request_report_cards(
     body: schemas.ReportCardRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("reports.view")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, str]:
     """Queue report-card generation for a published assessment (202 — async,
     spec §8). The job's progress is at GET /jobs/{job_id}; the rendered
-    documents appear there as they are written."""
-    service = DocumentService(session)
-    job = await service.create_report_card_job(actor.school_id, body.assessment_id, actor)
-    await session.commit()
+    documents appear there as they are written.
 
-    from app.platform.job_queue import enqueue_job
+    Idempotent: a retry with the same key and body returns the stored 202
+    (the original job) instead of enqueueing a second run."""
 
-    await enqueue_job(job.id, "report_cards")
-    return {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = DocumentService(session)
+        job = await service.create_report_card_job(actor.school_id, body.assessment_id, actor)
+        await session.commit()
+
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "report_cards")
+        return 202, {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.post("/transcripts", status_code=202)
 async def request_transcript(
     body: schemas.TranscriptRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("transcripts.generate")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Queue a transcript for one subject enrolment (202 — async)."""
-    service = DocumentService(session)
-    job = await service.create_transcript_job(actor.school_id, body.enrolment_id, actor)
-    await session.commit()
+    """Queue a transcript for one subject enrolment (202 — async). Idempotent:
+    a retry with the same key and body returns the stored 202 (the original
+    job) instead of enqueueing a second run."""
 
-    from app.platform.job_queue import enqueue_job
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = DocumentService(session)
+        job = await service.create_transcript_job(actor.school_id, body.enrolment_id, actor)
+        await session.commit()
 
-    await enqueue_job(job.id, "transcripts")
-    return {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "transcripts")
+        return 202, {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.get("/assessment/{assessment_id}", response_model=list[schemas.DocumentListItem])

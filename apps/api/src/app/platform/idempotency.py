@@ -1,8 +1,11 @@
 """Idempotency helpers (spec §2.5, §8).
 
-All POSTs that create or transition accept an Idempotency-Key. Keys are stored
-in Redis for 24 h with the stored response, so a retry returns the original
-response instead of re-applying. Sync operations additionally get a durable
+Every POST that creates or transitions requires an Idempotency-Key header —
+`require_idempotency_key` makes FastAPI enforce it and document it as a
+required header in OpenAPI. The four long-running operations (result
+processing, score import, report cards, transcripts) additionally store the
+keyed response in Redis for 24 h, so a client retry returns the original 202
+instead of re-enqueueing the job. Sync operations additionally get a durable
 record (sync_operations, Phase 7).
 """
 
@@ -12,7 +15,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import redis.asyncio as aioredis
-from fastapi import Request
+from fastapi import Header
 
 from app.platform.config import get_settings
 from app.platform.errors import VALIDATION_ERROR, ProblemError
@@ -35,9 +38,14 @@ async def close_redis() -> None:
     _redis = None
 
 
-def require_idempotency_key(request: Request) -> str:
-    """Extract and validate the Idempotency-Key header."""
-    key = request.headers.get("Idempotency-Key")
+def require_idempotency_key(key: str = Header(alias="Idempotency-Key")) -> str:
+    """Route dependency: require the Idempotency-Key header.
+
+    Declaring the header here (instead of reading ``request.headers``) makes
+    FastAPI mark it ``required: true`` in OpenAPI, so generated clients
+    enforce it. FastAPI rejects a missing header with its native 422 before
+    this body runs; the guard below only covers direct (unit-test) calls.
+    """
     if not key:
         raise ProblemError(
             VALIDATION_ERROR,

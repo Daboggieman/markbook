@@ -14,6 +14,7 @@ from app.academic import schemas
 from app.academic.service import AcademicService
 from app.access.dependency import get_actor_db, require
 from app.access.service import Actor
+from app.platform.idempotency import require_idempotency_key
 
 router = APIRouter(tags=["academic"])
 
@@ -41,6 +42,7 @@ async def list_sessions(
 )
 async def create_session(
     body: schemas.AcademicSessionCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AcademicSessionResponse:
@@ -64,6 +66,7 @@ async def list_terms(
 @router.post("/terms", response_model=schemas.TermResponse, status_code=201)
 async def create_term(
     body: schemas.TermCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TermResponse:
@@ -103,6 +106,7 @@ async def list_classes(
 @router.post("/classes", response_model=schemas.ClassResponse, status_code=201)
 async def create_class(
     body: schemas.ClassCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.ClassResponse:
@@ -126,6 +130,7 @@ async def list_sections(
 @router.post("/sections", response_model=schemas.SectionResponse, status_code=201)
 async def create_section(
     body: schemas.SectionCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.SectionResponse:
@@ -148,6 +153,7 @@ async def list_subjects(
 @router.post("/subjects", response_model=schemas.SubjectResponse, status_code=201)
 async def create_subject(
     body: schemas.SubjectCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.SubjectResponse:
@@ -178,6 +184,7 @@ async def list_class_subjects(
 )
 async def create_class_subject(
     body: schemas.ClassSubjectCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.ClassSubjectResponse:
@@ -193,6 +200,7 @@ async def create_class_subject(
 @router.post("/enrolments", response_model=schemas.EnrolmentResponse, status_code=201)
 async def create_enrolment(
     body: schemas.EnrolmentCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.EnrolmentResponse:
@@ -230,6 +238,7 @@ async def list_teacher_assignments(
 )
 async def create_teacher_assignment(
     body: schemas.TeacherAssignmentCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TeacherAssignmentResponse:
@@ -245,6 +254,7 @@ async def create_teacher_assignment(
 @router.post("/promotions/run", response_model=schemas.PromotionRunResponse)
 async def run_promotion(
     body: schemas.PromotionRunRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("academic.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.PromotionRunResponse:

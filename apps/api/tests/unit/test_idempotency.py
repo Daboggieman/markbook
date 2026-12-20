@@ -5,18 +5,16 @@ Idempotency-Key contract: keys stored 24 h with the stored response, a
 retry replays that response, and a reused key with a different body is
 rejected with 422 VALIDATION_ERROR.
 
-Nothing in the routers calls these helpers today (recorded as an open
-decision in docs/handover_docs/09-phase-acceptance.md) — the only
-exercised idempotency path is the durable sync_operations dedupe. This
-suite pins the module's documented contract directly with an in-memory
-fake Redis, the same pattern as tests/unit/test_throttling.py, so the
-contract is proven whether the module is later wired or removed.
+Phase 8 wired the module: every POST that creates or transitions requires
+the header (FastAPI-enforced, required in OpenAPI — see tests/api for the
+HTTP-level contract), and the four long-running operations dedupe through
+`idempotent_response`. This suite pins the module's own contract directly
+with an in-memory fake Redis, the same pattern as tests/unit/test_throttling.py.
 """
 
 import json
 
 import pytest
-from fastapi import Request
 
 from app.platform import idempotency as idem
 from app.platform.errors import ProblemError
@@ -45,31 +43,18 @@ def fake_redis(monkeypatch) -> FakeRedis:
     return fake
 
 
-def _request() -> Request:
-    return Request({"type": "http", "headers": [], "method": "GET", "path": "/", "query_string": b""})
-
-
-def _request_with_key(key: str) -> Request:
-    return Request(
-        {
-            "type": "http",
-            "headers": [("idempotency-key".encode(), key.encode())],
-            "method": "GET",
-            "path": "/",
-            "query_string": b"",
-        }
-    )
-
-
 class TestRequireKey:
-    async def test_missing_header_is_422_validation_error(self) -> None:
+    def test_missing_header_is_422_validation_error(self) -> None:
+        # FastAPI rejects a missing header natively before the dependency
+        # body runs; the function's own guard covers a missing value when
+        # called directly.
         with pytest.raises(ProblemError) as ei:
-            idem.require_idempotency_key(_request())
+            idem.require_idempotency_key(None)
         assert ei.value.code == "VALIDATION_ERROR"
         assert ei.value.status == 422
 
-    async def test_present_header_returned_verbatim(self) -> None:
-        assert idem.require_idempotency_key(_request_with_key("abc-123")) == "abc-123"
+    def test_present_header_returned_verbatim(self) -> None:
+        assert idem.require_idempotency_key("abc-123") == "abc-123"
 
 
 class TestFingerprint:

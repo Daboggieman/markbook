@@ -16,6 +16,7 @@ from app.access.dependency import get_actor_db, require, require_with_scope
 from app.access.service import Actor
 from app.people import schemas
 from app.people.service import PeopleService
+from app.platform.idempotency import require_idempotency_key
 
 router = APIRouter(tags=["people"])
 
@@ -84,6 +85,7 @@ async def get_student(
 )
 async def create_student(
     body: schemas.StudentCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("students.create")),
     session=Depends(get_actor_db),
 ) -> schemas.StudentResponse:
@@ -112,6 +114,7 @@ async def update_student(
 async def archive_student(
     student_id: UUID,
     body: schemas.StudentArchive,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("students.archive")),
     session=Depends(get_actor_db),
 ) -> schemas.StudentResponse:
@@ -141,6 +144,7 @@ async def list_student_guardians(
 @router.post("/guardians", response_model=schemas.GuardianResponse, status_code=201)
 async def create_guardian(
     body: schemas.GuardianCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("students.create")),
     session=Depends(get_actor_db),
 ) -> schemas.GuardianResponse:
@@ -154,6 +158,7 @@ async def create_guardian(
 async def link_guardian(
     student_id: UUID,
     body: schemas.GuardianLinkRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("students.edit")),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:

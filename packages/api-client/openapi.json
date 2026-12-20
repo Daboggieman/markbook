@@ -28,6 +28,27 @@
         }
       }
     },
+    "/metrics": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Metrics Endpoint",
+        "operationId": "metrics_endpoint_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/login": {
       "post": {
         "tags": [
@@ -292,10 +313,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/UserListItem"
                   },
-                  "type": "array",
                   "title": "Response List Users Api V1 Auth Users Get"
                 }
               }
@@ -309,17 +330,28 @@
           "auth"
         ],
         "summary": "Create User",
-        "description": "Create a user. Cannot create a Super Admin without roles.manage.",
+        "description": "Create a user. Creating a Super Admin requires roles.manage (the\nflag is not granted by users.create \u2014 the promise made here is enforced\nbelow, not just documented).",
         "operationId": "create_user_api_v1_auth_users_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UserCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -414,10 +446,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/RoleWithPermissions"
                   },
-                  "type": "array",
                   "title": "Response List Roles Api V1 Roles Get"
                 }
               }
@@ -432,15 +464,26 @@
         "summary": "Create Role",
         "description": "Create a role, optionally with initial (code, scope) grants.",
         "operationId": "create_role_api_v1_roles_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RoleCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -483,6 +526,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Role Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -609,6 +661,15 @@
               "type": "string",
               "format": "uuid",
               "title": "User Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -828,6 +889,17 @@
         "summary": "Create Student",
         "description": "Create a student. Very similar names return 409 POSSIBLE_DUPLICATE\nwith the candidates; re-send with allow_duplicate=true to proceed.",
         "operationId": "create_student_api_v1_students_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1016,6 +1088,15 @@
               "format": "uuid",
               "title": "Student Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -1114,6 +1195,15 @@
               "format": "uuid",
               "title": "Student Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -1161,15 +1251,26 @@
         ],
         "summary": "Create Guardian",
         "operationId": "create_guardian_api_v1_guardians_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/GuardianCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1208,10 +1309,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/AcademicSessionResponse"
                   },
-                  "type": "array",
                   "title": "Response List Sessions Api V1 Academic Sessions Get"
                 }
               }
@@ -1225,15 +1326,26 @@
         ],
         "summary": "Create Session",
         "operationId": "create_session_api_v1_academic_sessions_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AcademicSessionCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1311,6 +1423,17 @@
         ],
         "summary": "Create Term",
         "operationId": "create_term_api_v1_terms_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1429,6 +1552,17 @@
         ],
         "summary": "Create Class",
         "operationId": "create_class_api_v1_classes_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1515,6 +1649,17 @@
         ],
         "summary": "Create Section",
         "operationId": "create_section_api_v1_sections_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1562,10 +1707,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/SubjectResponse"
                   },
-                  "type": "array",
                   "title": "Response List Subjects Api V1 Subjects Get"
                 }
               }
@@ -1579,15 +1724,26 @@
         ],
         "summary": "Create Subject",
         "operationId": "create_subject_api_v1_subjects_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SubjectCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1665,6 +1821,17 @@
         ],
         "summary": "Create Class Subject",
         "operationId": "create_class_subject_api_v1_class_subjects_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1707,15 +1874,26 @@
         "summary": "Create Enrolment",
         "description": "Enrol a student: creates the enrolment and one subject_enrolment per\nclass subject (spec \u00a76.3). One live enrolment per student per session \u2014\na second returns 409.",
         "operationId": "create_enrolment_api_v1_enrolments_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/EnrolmentCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -1811,6 +1989,17 @@
         ],
         "summary": "Create Teacher Assignment",
         "operationId": "create_teacher_assignment_api_v1_teacher_assignments_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1853,15 +2042,26 @@
         "summary": "Run Promotion",
         "description": "End-of-session promotion run (spec \u00a76.3). Per-student decisions; each\nruns in a savepoint so one bad row doesn't sink the batch.",
         "operationId": "run_promotion_api_v1_promotions_run_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PromotionRunRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {
@@ -1900,10 +2100,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/AssessmentTemplateResponse"
                   },
-                  "type": "array",
                   "title": "Response List Templates Api V1 Assessment Templates Get"
                 }
               }
@@ -1918,15 +2118,26 @@
         "summary": "Create Template",
         "description": "Creates the template AND its first (draft) version (spec \u00a76.4).",
         "operationId": "create_template_api_v1_assessment_templates_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AssessmentTemplateCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2015,6 +2226,15 @@
               "format": "uuid",
               "title": "Template Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -2069,6 +2289,15 @@
               "format": "uuid",
               "title": "Version Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -2103,6 +2332,17 @@
         "summary": "Create Assessment",
         "description": "One result set per (term, class, section, subject); the template\nversion must be active.",
         "operationId": "create_assessment_api_v1_assessments_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -2348,7 +2588,7 @@
           "assessment"
         ],
         "summary": "Import Scores",
-        "description": "Queue a bulk import (202 \u2014 long operation, spec \u00a78). The job applies\nvalid rows and reports invalid ones per row number at GET /jobs/{job_id}.\nThe Arq trigger is best-effort after the durable jobs row commits.",
+        "description": "Queue a bulk import (202 \u2014 long operation, spec \u00a78). The job applies\nvalid rows and reports invalid ones per row number at GET /jobs/{job_id}.\nThe Arq trigger is best-effort after the durable jobs row commits.\n\nIdempotent: a retry with the same key and body returns the stored 202\n(the original job) instead of enqueueing a second run.",
         "operationId": "import_scores_api_v1_assessments__assessment_id__scores_import_post",
         "parameters": [
           {
@@ -2359,6 +2599,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Assessment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2493,29 +2742,6 @@
       }
     },
     "/api/v1/grading-schemes": {
-      "get": {
-        "tags": [
-          "grading"
-        ],
-        "summary": "List Schemes",
-        "operationId": "list_schemes_api_v1_grading_schemes_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SchemeResponse"
-                  },
-                  "type": "array",
-                  "title": "Response List Schemes Api V1 Grading Schemes Get"
-                }
-              }
-            }
-          }
-        }
-      },
       "post": {
         "tags": [
           "grading"
@@ -2523,15 +2749,26 @@
         "summary": "Create Scheme",
         "description": "Save a scheme definition: a new name starts at draft version 1, an\nexisting name creates the NEXT version \u00e2\u20ac\u201d editing never rewrites an\nexisting version (spec \u00c2\u00a79.4).",
         "operationId": "create_scheme_api_v1_grading_schemes_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SchemeCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2550,6 +2787,29 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "grading"
+        ],
+        "summary": "List Schemes",
+        "operationId": "list_schemes_api_v1_grading_schemes_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SchemeResponse"
+                  },
+                  "title": "Response List Schemes Api V1 Grading Schemes Get"
                 }
               }
             }
@@ -2618,6 +2878,15 @@
               "format": "uuid",
               "title": "Scheme Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -2650,7 +2919,7 @@
           "grading"
         ],
         "summary": "Process Results",
-        "description": "Queue result processing (202 \u00e2\u20ac\u201d async, spec \u00c2\u00a78). The body names the\nscheme VERSION to use; the template version is the one the assessment\npins. Recalculation is explicit and creates a NEW run (spec \u00c2\u00a79.4); the\njob's progress is at GET /jobs/{job_id}.",
+        "description": "Queue result processing (202 \u00e2\u20ac\u201d async, spec \u00c2\u00a78). The body names the\nscheme VERSION to use; the template version is the one the assessment\npins. Recalculation is explicit and creates a NEW run (spec \u00c2\u00a79.4); the\njob's progress is at GET /jobs/{job_id}.\n\nIdempotent: a retry with the same key and body returns the stored 202\n(the original run) instead of enqueueing a second processing job.",
         "operationId": "process_results_api_v1_assessments__assessment_id__process_post",
         "parameters": [
           {
@@ -2661,6 +2930,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Assessment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2812,6 +3090,15 @@
               "format": "uuid",
               "title": "Assessment Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -2865,6 +3152,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Assessment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -2920,6 +3216,15 @@
               "format": "uuid",
               "title": "Assessment Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -2973,6 +3278,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Assessment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -3028,6 +3342,15 @@
               "format": "uuid",
               "title": "Assessment Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -3081,6 +3404,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Assessment Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -3136,6 +3468,15 @@
               "format": "uuid",
               "title": "Assessment Id"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -3178,17 +3519,28 @@
           "documents"
         ],
         "summary": "Request Report Cards",
-        "description": "Queue report-card generation for a published assessment (202 \u2014 async,\nspec \u00a78). The job's progress is at GET /jobs/{job_id}; the rendered\ndocuments appear there as they are written.",
+        "description": "Queue report-card generation for a published assessment (202 \u2014 async,\nspec \u00a78). The job's progress is at GET /jobs/{job_id}; the rendered\ndocuments appear there as they are written.\n\nIdempotent: a retry with the same key and body returns the stored 202\n(the original job) instead of enqueueing a second run.",
         "operationId": "request_report_cards_api_v1_documents_report_cards_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ReportCardRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -3196,10 +3548,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "type": "object",
                   "title": "Response Request Report Cards Api V1 Documents Report Cards Post"
                 }
               }
@@ -3224,17 +3576,28 @@
           "documents"
         ],
         "summary": "Request Transcript",
-        "description": "Queue a transcript for one subject enrolment (202 \u2014 async).",
+        "description": "Queue a transcript for one subject enrolment (202 \u2014 async). Idempotent:\na retry with the same key and body returns the stored 202 (the original\njob) instead of enqueueing a second run.",
         "operationId": "request_transcript_api_v1_documents_transcripts_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TranscriptRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "202": {
@@ -3242,10 +3605,10 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "object",
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "type": "object",
                   "title": "Response Request Transcript Api V1 Documents Transcripts Post"
                 }
               }
@@ -3364,15 +3727,26 @@
         "summary": "Register Device",
         "description": "Register a device for offline work (spec \u00a711.1 step 1). The per-device\nkey comes back ONCE \u2014 this response is its only delivery.",
         "operationId": "register_device_api_v1_sync_devices_register_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/DeviceRegisterRequest"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -3441,6 +3815,15 @@
               "type": "string",
               "format": "uuid",
               "title": "Device Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -5062,6 +5445,7 @@
         "properties": {
           "csv": {
             "type": "string",
+            "maxLength": 2000000,
             "minLength": 1,
             "title": "Csv"
           }

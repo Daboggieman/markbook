@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metrics Endpoint */
+        get: operations["metrics_endpoint_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -192,7 +209,9 @@ export interface paths {
         put?: never;
         /**
          * Create User
-         * @description Create a user. Cannot create a Super Admin without roles.manage.
+         * @description Create a user. Creating a Super Admin requires roles.manage (the
+         *     flag is not granted by users.create — the promise made here is enforced
+         *     below, not just documented).
          */
         post: operations["create_user_api_v1_auth_users_post"];
         delete?: never;
@@ -795,6 +814,9 @@ export interface paths {
          * @description Queue a bulk import (202 — long operation, spec §8). The job applies
          *     valid rows and reports invalid ones per row number at GET /jobs/{job_id}.
          *     The Arq trigger is best-effort after the durable jobs row commits.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original job) instead of enqueueing a second run.
          */
         post: operations["import_scores_api_v1_assessments__assessment_id__scores_import_post"];
         delete?: never;
@@ -922,6 +944,9 @@ export interface paths {
          *     scheme VERSION to use; the template version is the one the assessment
          *     pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
          *     job's progress is at GET /jobs/{job_id}.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original run) instead of enqueueing a second processing job.
          */
         post: operations["process_results_api_v1_assessments__assessment_id__process_post"];
         delete?: never;
@@ -1133,6 +1158,9 @@ export interface paths {
          * @description Queue report-card generation for a published assessment (202 — async,
          *     spec §8). The job's progress is at GET /jobs/{job_id}; the rendered
          *     documents appear there as they are written.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original job) instead of enqueueing a second run.
          */
         post: operations["request_report_cards_api_v1_documents_report_cards_post"];
         delete?: never;
@@ -1152,7 +1180,9 @@ export interface paths {
         put?: never;
         /**
          * Request Transcript
-         * @description Queue a transcript for one subject enrolment (202 — async).
+         * @description Queue a transcript for one subject enrolment (202 — async). Idempotent:
+         *     a retry with the same key and body returns the stored 202 (the original
+         *     job) instead of enqueueing a second run.
          */
         post: operations["request_transcript_api_v1_documents_transcripts_post"];
         delete?: never;
@@ -3235,6 +3265,26 @@ export interface operations {
             };
         };
     };
+    metrics_endpoint_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+        };
+    };
     login_api_v1_auth_login_post: {
         parameters: {
             query?: never;
@@ -3454,7 +3504,9 @@ export interface operations {
     create_user_api_v1_auth_users_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3542,7 +3594,9 @@ export interface operations {
     create_role_api_v1_roles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3575,7 +3629,9 @@ export interface operations {
     assign_role_permissions_api_v1_roles__role_id__permissions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 role_id: string;
             };
@@ -3661,7 +3717,9 @@ export interface operations {
     assign_role_to_user_api_v1_users__user_id__roles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 user_id: string;
             };
@@ -3767,7 +3825,9 @@ export interface operations {
     create_student_api_v1_students_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3899,7 +3959,9 @@ export interface operations {
     archive_student_api_v1_students__student_id__archive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 student_id: string;
             };
@@ -3965,7 +4027,9 @@ export interface operations {
     link_guardian_api_v1_students__student_id__guardians_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 student_id: string;
             };
@@ -4002,7 +4066,9 @@ export interface operations {
     create_guardian_api_v1_guardians_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4055,7 +4121,9 @@ export interface operations {
     create_session_api_v1_academic_sessions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4119,7 +4187,9 @@ export interface operations {
     create_term_api_v1_terms_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4203,7 +4273,9 @@ export interface operations {
     create_class_api_v1_classes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4267,7 +4339,9 @@ export interface operations {
     create_section_api_v1_sections_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4320,7 +4394,9 @@ export interface operations {
     create_subject_api_v1_subjects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4384,7 +4460,9 @@ export interface operations {
     create_class_subject_api_v1_class_subjects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4417,7 +4495,9 @@ export interface operations {
     create_enrolment_api_v1_enrolments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4482,7 +4562,9 @@ export interface operations {
     create_teacher_assignment_api_v1_teacher_assignments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4515,7 +4597,9 @@ export interface operations {
     run_promotion_api_v1_promotions_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4568,7 +4652,9 @@ export interface operations {
     create_template_api_v1_assessment_templates_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4632,7 +4718,9 @@ export interface operations {
     create_template_version_api_v1_assessment_templates__template_id__versions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 template_id: string;
             };
@@ -4667,7 +4755,9 @@ export interface operations {
     activate_template_version_api_v1_template_versions__version_id__activate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 version_id: string;
             };
@@ -4732,7 +4822,9 @@ export interface operations {
     create_assessment_api_v1_assessments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4831,7 +4923,9 @@ export interface operations {
     import_scores_api_v1_assessments__assessment_id__scores_import_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -4950,7 +5044,9 @@ export interface operations {
     create_scheme_api_v1_grading_schemes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5014,7 +5110,9 @@ export interface operations {
     activate_scheme_api_v1_grading_schemes__scheme_id__activate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 scheme_id: string;
             };
@@ -5045,7 +5143,9 @@ export interface operations {
     process_results_api_v1_assessments__assessment_id__process_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5144,7 +5244,9 @@ export interface operations {
     submit_api_v1_assessments__assessment_id__submit_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5179,7 +5281,9 @@ export interface operations {
     start_review_api_v1_assessments__assessment_id__start_review_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5214,7 +5318,9 @@ export interface operations {
     return_for_editing_api_v1_assessments__assessment_id__return_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5249,7 +5355,9 @@ export interface operations {
     approve_api_v1_assessments__assessment_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5284,7 +5392,9 @@ export interface operations {
     lock_api_v1_assessments__assessment_id__lock_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5319,7 +5429,9 @@ export interface operations {
     publish_api_v1_assessments__assessment_id__publish_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5354,7 +5466,9 @@ export interface operations {
     correct_api_v1_assessments__assessment_id__correct_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5389,7 +5503,9 @@ export interface operations {
     request_report_cards_api_v1_documents_report_cards_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5424,7 +5540,9 @@ export interface operations {
     request_transcript_api_v1_documents_transcripts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5521,7 +5639,9 @@ export interface operations {
     register_device_api_v1_sync_devices_register_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5574,7 +5694,9 @@ export interface operations {
     revoke_device_api_v1_sync_devices__device_id__revoke_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 device_id: string;
             };

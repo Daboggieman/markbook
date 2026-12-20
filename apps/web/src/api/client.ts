@@ -99,6 +99,34 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshing;
 }
 
+/**
+ * Routes that deliberately carry no Idempotency-Key. The header is the
+ * create/transition contract (spec §8, option A — enforced API-wide); these
+ * are the exceptions the API itself does not require, here kept clean: auth
+ * round-trips, the query-shaped duplicate check, and sync push (which has
+ * its own durable per-op dedupe, Phase 7).
+ */
+const IDEMPOTENCY_EXCLUDED = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/reauth",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/users/me/mfa/verify",
+  "/api/v1/students/check-duplicates",
+  "/api/v1/sync/push",
+];
+
+/** A unique key per logical attempt. Prefers crypto.randomUUID (secure
+ * context) with a simple fallback for environments without it (old jsdom,
+ * some test runners) — the server only requires a non-empty string, and the
+ * key is reused across the seam's own 401-refresh replay of the same call. */
+function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 const authedFetch: typeof fetch = async (input, init) => {
   // openapi-fetch hands us a fully-formed Request (init may be empty), so the
   // headers must come from the REQUEST, not from init: building them from
@@ -109,6 +137,17 @@ const authedFetch: typeof fetch = async (input, init) => {
   const access = tokens.access;
   if (access && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${access}`);
+  }
+  // Idempotency-Key (spec §8, option A): every create/transition POST carries
+  // one. Generated ONCE per logical attempt and reused if this same call is
+  // replayed after a 401-refresh, so a retry dedupes server-side instead of
+  // double-applying. Excluded routes above never get it.
+  const reqUrl = String(input instanceof Request ? input.url : input);
+  const method = (input instanceof Request ? input.method : init?.method ?? "GET").toUpperCase();
+  if (method === "POST" && !IDEMPOTENCY_EXCLUDED.some((p) => reqUrl.includes(p))) {
+    if (!headers.has("Idempotency-Key")) {
+      headers.set("Idempotency-Key", newIdempotencyKey());
+    }
   }
   // A fresh Request per call so a 401-retry can re-send the body: cloning
   // the ORIGINAL input per attempt — a Request's body can only be read
@@ -138,3 +177,4 @@ const authedFetch: typeof fetch = async (input, init) => {
 };
 
 export const api = createClient<paths>({ baseUrl: API_BASE_URL, fetch: authedFetch });
+

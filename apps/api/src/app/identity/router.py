@@ -17,6 +17,7 @@ from app.identity import schemas
 from app.identity.service import IdentityService
 from app.platform.db import tenant_session
 from app.platform.errors import ProblemError
+from app.platform.idempotency import require_idempotency_key
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -215,6 +216,7 @@ async def list_users(
 )
 async def create_user(
     body: schemas.UserCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("users.create")),
     session=Depends(get_actor_db),
 ) -> schemas.UserResponse:

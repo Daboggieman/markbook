@@ -25,6 +25,7 @@ from app.access.models import Role
 from app.access.repository import AccessRepository
 from app.access.service import authorize
 from app.platform.errors import NOT_FOUND, VALIDATION_ERROR, ProblemError
+from app.platform.idempotency import require_idempotency_key
 
 router = APIRouter()
 
@@ -88,6 +89,7 @@ async def list_roles(
 )
 async def create_role(
     body: schemas.RoleCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("roles.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.RoleWithPermissions:
@@ -113,6 +115,7 @@ async def create_role(
 async def assign_role_permissions(
     role_id: UUID,
     body: schemas.RolePermissionAssign,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("roles.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.RoleWithPermissions:
@@ -169,6 +172,7 @@ async def list_user_roles(
 async def assign_role_to_user(
     user_id: UUID,
     body: schemas.UserRoleAssign,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("users.edit")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, object]:

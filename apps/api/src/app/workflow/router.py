@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.dependency import get_actor_db, require, require_reauth, require_with_scope
 from app.access.service import Actor
+from app.platform.idempotency import require_idempotency_key
 from app.workflow import schemas
 from app.workflow.service import WorkflowService
 
@@ -68,6 +69,7 @@ async def _transition(
 async def submit(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     auth: tuple[Actor, str] = Depends(require_with_scope("scores.submit")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.TransitionResponse:
@@ -84,6 +86,7 @@ async def submit(
 async def start_review(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     auth: tuple[Actor, str] = Depends(require_with_scope("scores.review")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.TransitionResponse:
@@ -99,6 +102,7 @@ async def start_review(
 async def return_for_editing(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     auth: tuple[Actor, str] = Depends(require_with_scope("scores.review")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.TransitionResponse:
@@ -114,6 +118,7 @@ async def return_for_editing(
 async def approve(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.approve")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.TransitionResponse:
@@ -129,6 +134,7 @@ async def approve(
 async def lock(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.lock")),
     reauth: Actor = Depends(require_reauth()),  # noqa: F841 — the gate IS the dependency
     session: AsyncSession = Depends(get_actor_db),
@@ -144,6 +150,7 @@ async def lock(
 async def publish(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.publish")),
     reauth: Actor = Depends(require_reauth(require_mfa=True)),  # noqa: F841
     session: AsyncSession = Depends(get_actor_db),
@@ -162,6 +169,7 @@ async def publish(
 async def correct(
     assessment_id: UUID,
     body: schemas.TransitionRequest,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.correct")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.TransitionResponse:

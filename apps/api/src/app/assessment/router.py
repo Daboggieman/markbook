@@ -20,6 +20,7 @@ from app.access.dependency import get_actor_db, require, require_with_scope
 from app.access.service import Actor
 from app.assessment import schemas
 from app.assessment.service import AssessmentService
+from app.platform.idempotency import idempotent_response, require_idempotency_key
 
 router = APIRouter(tags=["assessment"])
 
@@ -44,6 +45,7 @@ async def list_templates(
 )
 async def create_template(
     body: schemas.AssessmentTemplateCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AssessmentTemplateResponse:
@@ -76,6 +78,7 @@ async def list_template_versions(
 async def create_template_version(
     template_id: UUID,
     body: schemas.TemplateVersionCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TemplateVersionResponse:
@@ -94,6 +97,7 @@ async def create_template_version(
 )
 async def activate_template_version(
     version_id: UUID,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TemplateVersionResponse:
@@ -112,6 +116,7 @@ async def activate_template_version(
 @router.post("/assessments", response_model=schemas.AssessmentResponse, status_code=201)
 async def create_assessment(
     body: schemas.AssessmentCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AssessmentResponse:
@@ -194,21 +199,32 @@ async def batch_upsert_scores(
 async def import_scores(
     assessment_id: UUID,
     body: schemas.ImportScoresRequest,
+    key: str = Depends(require_idempotency_key),
     auth: tuple[Actor, str] = Depends(require_with_scope("scores.enter")),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
     """Queue a bulk import (202 — long operation, spec §8). The job applies
     valid rows and reports invalid ones per row number at GET /jobs/{job_id}.
-    The Arq trigger is best-effort after the durable jobs row commits."""
+    The Arq trigger is best-effort after the durable jobs row commits.
+
+    Idempotent: a retry with the same key and body returns the stored 202
+    (the original job) instead of enqueueing a second run."""
     actor, scope = auth
-    service = AssessmentService(session)
-    job = await service.enqueue_import(actor.school_id, assessment_id, body.csv, actor, scope=scope)
-    await session.commit()
 
-    from app.platform.job_queue import enqueue_job
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = AssessmentService(session)
+        job = await service.enqueue_import(
+            actor.school_id, assessment_id, body.csv, actor, scope=scope
+        )
+        await session.commit()
 
-    await enqueue_job(job.id, "import_scores")
-    return {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "import_scores")
+        return 202, {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.get("/scores/{score_id}/history", response_model=list[schemas.ScoreChangeResponse])
