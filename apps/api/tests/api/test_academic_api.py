@@ -61,59 +61,95 @@ async def _seed_world(maker: async_sessionmaker) -> World:
                 "INSERT INTO users (id, school_id, email, username, password_hash, "
                 "is_super_admin, status, token_version, failed_login_count) "
                 "VALUES (:id, :s, :email, :username, 'x', false, 'active', 1, 0)",
-                {"id": user, "s": school, "email": f"{user.hex[:8]}@ac.local",
-                 "username": f"u{user.hex[:8]}"},
+                {
+                    "id": user,
+                    "s": school,
+                    "email": f"{user.hex[:8]}@ac.local",
+                    "username": f"u{user.hex[:8]}",
+                },
             )
         )
     for role_id, name in ((admin_role, "Admin"), (teacher_role, "Teacher")):
         rows.append(
-            ("INSERT INTO roles (id, school_id, name) VALUES (:id, :s, :n)",
-             {"id": role_id, "s": school, "n": name})
+            (
+                "INSERT INTO roles (id, school_id, name) VALUES (:id, :s, :n)",
+                {"id": role_id, "s": school, "n": name},
+            )
         )
     for code in ACADEMIC_PERMS:
         rows.append(
-            ("INSERT INTO role_permissions (role_id, permission_code, scope_type) "
-             "VALUES (:r, :p, 'school')",
-             {"r": admin_role, "p": code})
+            (
+                "INSERT INTO role_permissions (role_id, permission_code, scope_type) "
+                "VALUES (:r, :p, 'school')",
+                {"r": admin_role, "p": code},
+            )
         )
     rows.append(
-        ("INSERT INTO role_permissions (role_id, permission_code, scope_type) "
-         "VALUES (:r, :p, 'school')",
-         {"r": teacher_role, "p": "academic.view"})
+        (
+            "INSERT INTO role_permissions (role_id, permission_code, scope_type) "
+            "VALUES (:r, :p, 'school')",
+            {"r": teacher_role, "p": "academic.view"},
+        )
     )
 
     rows.extend(
         [
-                ("INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
-                 {"u": admin, "r": admin_role, "s": school}),
-                ("INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
-                 {"u": teacher, "r": teacher_role, "s": school}),
-                ("INSERT INTO educational_levels (id, school_id, name, ordinal) "
-                 "VALUES (:id, :s, 'JSS', 2)", {"id": level, "s": school}),
-                ("INSERT INTO classes (id, school_id, level_id, name, ordinal) "
-                 "VALUES (:id, :s, :l, 'JSS 1', 1)", {"id": class1, "s": school, "l": level}),
-                ("INSERT INTO classes (id, school_id, level_id, name, ordinal) "
-                 "VALUES (:id, :s, :l, 'JSS 2', 2)", {"id": class2, "s": school, "l": level}),
-                ("INSERT INTO subjects (id, school_id, name, code) "
-                 "VALUES (:id, :s, 'Mathematics', 'MATH')", {"id": subject, "s": school}),
-                ("INSERT INTO class_subjects (id, school_id, class_id, subject_id) "
-                 "VALUES (:id, :s, :c, :sub)", {"id": class_subject, "s": school,
-                                                "c": class1, "sub": subject}),
-                ("INSERT INTO academic_sessions (id, school_id, name, is_current) "
-                 "VALUES (:id, :s, '2025/2026', true)", {"id": session_, "s": school}),
-                ("INSERT INTO terms (id, school_id, session_id, name, ordinal) "
-                 "VALUES (:id, :s, :a, 'First Term', 1)", {"id": term, "s": school, "a": session_}),
-            ]
-        )
+            (
+                "INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
+                {"u": admin, "r": admin_role, "s": school},
+            ),
+            (
+                "INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
+                {"u": teacher, "r": teacher_role, "s": school},
+            ),
+            (
+                "INSERT INTO educational_levels (id, school_id, name, ordinal) "
+                "VALUES (:id, :s, 'JSS', 2)",
+                {"id": level, "s": school},
+            ),
+            (
+                "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                "VALUES (:id, :s, :l, 'JSS 1', 1)",
+                {"id": class1, "s": school, "l": level},
+            ),
+            (
+                "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                "VALUES (:id, :s, :l, 'JSS 2', 2)",
+                {"id": class2, "s": school, "l": level},
+            ),
+            (
+                "INSERT INTO subjects (id, school_id, name, code) "
+                "VALUES (:id, :s, 'Mathematics', 'MATH')",
+                {"id": subject, "s": school},
+            ),
+            (
+                "INSERT INTO class_subjects (id, school_id, class_id, subject_id) "
+                "VALUES (:id, :s, :c, :sub)",
+                {"id": class_subject, "s": school, "c": class1, "sub": subject},
+            ),
+            (
+                "INSERT INTO academic_sessions (id, school_id, name, is_current) "
+                "VALUES (:id, :s, '2025/2026', true)",
+                {"id": session_, "s": school},
+            ),
+            (
+                "INSERT INTO terms (id, school_id, session_id, name, ordinal) "
+                "VALUES (:id, :s, :a, 'First Term', 1)",
+                {"id": term, "s": school, "a": session_},
+            ),
+        ]
+    )
     for student, fn, ln, adm in (
         (student1, "Adaeze", "Okafor", "ADM-1"),
         (student2, "Chidi", "Bello", "ADM-2"),
         (student3, "Kelechi", "Yusuf", "ADM-3"),
     ):
         rows.append(
-            ("INSERT INTO students (id, school_id, first_name, last_name, admission_no, "
-             "status) VALUES (:id, :s, :fn, :ln, :adm, 'active')",
-             {"id": student, "s": school, "fn": fn, "ln": ln, "adm": adm})
+            (
+                "INSERT INTO students (id, school_id, first_name, last_name, admission_no, "
+                "status) VALUES (:id, :s, :fn, :ln, :adm, 'active')",
+                {"id": student, "s": school, "fn": fn, "ln": ln, "adm": adm},
+            )
         )
     for enrol, student, c in (
         (enrol1, student1, class1),
@@ -121,9 +157,11 @@ async def _seed_world(maker: async_sessionmaker) -> World:
         (enrol3, student3, class2),
     ):
         rows.append(
-            ("INSERT INTO enrolments (id, school_id, student_id, session_id, class_id, "
-             "status) VALUES (:id, :s, :st, :a, :c, 'enrolled')",
-             {"id": enrol, "s": school, "st": student, "a": session_, "c": c})
+            (
+                "INSERT INTO enrolments (id, school_id, student_id, session_id, class_id, "
+                "status) VALUES (:id, :s, :st, :a, :c, 'enrolled')",
+                {"id": enrol, "s": school, "st": student, "a": session_, "c": c},
+            )
         )
     async with maker() as s:
         for stmt, params in rows:
@@ -221,9 +259,7 @@ class TestStructure:
         )
         assert [lv["name"] for lv in levels.json()] == ["JSS"]
 
-        classes = await world.client.get(
-            "/api/v1/classes", headers=world.auth(world.admin_token)
-        )
+        classes = await world.client.get("/api/v1/classes", headers=world.auth(world.admin_token))
         assert [c["name"] for c in classes.json()] == ["JSS 1", "JSS 2"]
 
         section = await world.client.post(
@@ -298,8 +334,11 @@ class TestEnrolments:
     async def test_one_live_enrolment_per_session(self, world) -> None:
         first = await world.client.post(
             "/api/v1/enrolments",
-            json={"student_id": str(world.student_ids[2]),
-                  "session_id": str(world.session_id), "class_id": str(world.class_ids[0])},
+            json={
+                "student_id": str(world.student_ids[2]),
+                "session_id": str(world.session_id),
+                "class_id": str(world.class_ids[0]),
+            },
             headers=world.auth(world.admin_token),
         )
         assert first.status_code == 409
@@ -318,8 +357,11 @@ class TestEnrolments:
         sid = new_session.json()["id"]
         r = await world.client.post(
             "/api/v1/enrolments",
-            json={"student_id": str(world.student_ids[2]),
-                  "session_id": sid, "class_id": str(world.class_ids[0])},
+            json={
+                "student_id": str(world.student_ids[2]),
+                "session_id": sid,
+                "class_id": str(world.class_ids[0]),
+            },
             headers=world.auth(world.admin_token),
         )
         assert r.status_code == 201
@@ -414,7 +456,8 @@ class TestPromotion:
             },
             headers=world.auth(world.admin_token),
         )
-        assert r.status_code == 422 or r.status_code == 409
+        assert r.status_code == 409
+        assert r.json()["code"] == "INVALID_STATE_TRANSITION"
 
     async def test_duplicate_decision_in_one_run_rejected(self, world) -> None:
         target = await world.client.post(
@@ -450,7 +493,5 @@ class TestRbac:
         assert r.json()["code"] == "PERMISSION_DENIED"
 
     async def test_teacher_with_view_can_read(self, world) -> None:
-        r = await world.client.get(
-            "/api/v1/classes", headers=world.auth(world.teacher_token)
-        )
+        r = await world.client.get("/api/v1/classes", headers=world.auth(world.teacher_token))
         assert r.status_code == 200

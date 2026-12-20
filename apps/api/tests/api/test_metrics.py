@@ -165,4 +165,3 @@ def test_error_rate_records_5xx(migrated_url: str, maker, monkeypatch) -> None:
     assert response.status_code == 500
     body = client.get("/metrics").text
     assert 'markbook_http_requests_total{method="GET",status_class="5xx"} ' in body
-

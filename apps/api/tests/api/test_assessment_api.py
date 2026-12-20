@@ -456,9 +456,7 @@ class TestScoreEntry:
             r = await world.client.put(
                 f"/api/v1/assessments/{world.assessment_id}/scores",
                 json={
-                    "rows": [
-                        _cell(world.se_ids[0], "Exam", "entered", value, base_version=version)
-                    ]
+                    "rows": [_cell(world.se_ids[0], "Exam", "entered", value, base_version=version)]
                 },
                 headers=world.auth(world.admin_token),
             )

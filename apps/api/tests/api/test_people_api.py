@@ -67,43 +67,72 @@ async def _seed_world(maker: async_sessionmaker) -> World:
                     "INSERT INTO users (id, school_id, email, username, password_hash, "
                     "is_super_admin, status, token_version, failed_login_count) "
                     "VALUES (:id, :s, :email, :username, 'x', false, 'active', 1, 0)",
-                    {"id": user, "s": school, "email": f"{user.hex[:8]}@p.local",
-                     "username": f"u{user.hex[:8]}"},
+                    {
+                        "id": user,
+                        "s": school,
+                        "email": f"{user.hex[:8]}@p.local",
+                        "username": f"u{user.hex[:8]}",
+                    },
                 )
             )
         for role_id, name in ((admin_role, "Admin"), (teacher_role, "Teacher")):
             rows.append(
-                ("INSERT INTO roles (id, school_id, name) VALUES (:id, :s, :n)",
-                 {"id": role_id, "s": school, "n": name})
+                (
+                    "INSERT INTO roles (id, school_id, name) VALUES (:id, :s, :n)",
+                    {"id": role_id, "s": school, "n": name},
+                )
             )
         for code in STUDENT_PERMS:
             rows.append(
-                ("INSERT INTO role_permissions (role_id, permission_code, scope_type) "
-                 "VALUES (:r, :p, 'school')",
-                 {"r": admin_role, "p": code})
+                (
+                    "INSERT INTO role_permissions (role_id, permission_code, scope_type) "
+                    "VALUES (:r, :p, 'school')",
+                    {"r": admin_role, "p": code},
+                )
             )
         rows.append(
-            ("INSERT INTO role_permissions (role_id, permission_code, scope_type) "
-             "VALUES (:r, :p, 'assigned')",
-             {"r": teacher_role, "p": "students.view"})
+            (
+                "INSERT INTO role_permissions (role_id, permission_code, scope_type) "
+                "VALUES (:r, :p, 'assigned')",
+                {"r": teacher_role, "p": "students.view"},
+            )
         )
 
         rows.extend(
             [
-                ("INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
-                 {"u": admin, "r": admin_role, "s": school}),
-                ("INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
-                 {"u": teacher, "r": teacher_role, "s": school}),
-                ("INSERT INTO educational_levels (id, school_id, name, ordinal) "
-                 "VALUES (:id, :s, 'JSS', 2)", {"id": level, "s": school}),
-                ("INSERT INTO classes (id, school_id, level_id, name, ordinal) "
-                 "VALUES (:id, :s, :l, 'JSS 1', 1)", {"id": klass, "s": school, "l": level}),
-                ("INSERT INTO educational_levels (id, school_id, name, ordinal) "
-                 "VALUES (:id, :s, 'SSS', 4)", {"id": level2, "s": school}),
-                ("INSERT INTO classes (id, school_id, level_id, name, ordinal) "
-                 "VALUES (:id, :s, :l, 'SSS 1', 1)", {"id": other_class, "s": school, "l": level2}),
-                ("INSERT INTO academic_sessions (id, school_id, name, is_current) "
-                 "VALUES (:id, :s, '2025/2026', true)", {"id": session_, "s": school}),
+                (
+                    "INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
+                    {"u": admin, "r": admin_role, "s": school},
+                ),
+                (
+                    "INSERT INTO user_roles (user_id, role_id, school_id) VALUES (:u, :r, :s)",
+                    {"u": teacher, "r": teacher_role, "s": school},
+                ),
+                (
+                    "INSERT INTO educational_levels (id, school_id, name, ordinal) "
+                    "VALUES (:id, :s, 'JSS', 2)",
+                    {"id": level, "s": school},
+                ),
+                (
+                    "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                    "VALUES (:id, :s, :l, 'JSS 1', 1)",
+                    {"id": klass, "s": school, "l": level},
+                ),
+                (
+                    "INSERT INTO educational_levels (id, school_id, name, ordinal) "
+                    "VALUES (:id, :s, 'SSS', 4)",
+                    {"id": level2, "s": school},
+                ),
+                (
+                    "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                    "VALUES (:id, :s, :l, 'SSS 1', 1)",
+                    {"id": other_class, "s": school, "l": level2},
+                ),
+                (
+                    "INSERT INTO academic_sessions (id, school_id, name, is_current) "
+                    "VALUES (:id, :s, '2025/2026', true)",
+                    {"id": session_, "s": school},
+                ),
             ]
         )
         for student, fn, ln, adm in (
@@ -112,9 +141,11 @@ async def _seed_world(maker: async_sessionmaker) -> World:
             (student3, "Kelechi", "Yusuf", "ADM-3"),
         ):
             rows.append(
-                ("INSERT INTO students (id, school_id, first_name, last_name, admission_no, "
-                 "status) VALUES (:id, :s, :fn, :ln, :adm, 'active')",
-                 {"id": student, "s": school, "fn": fn, "ln": ln, "adm": adm})
+                (
+                    "INSERT INTO students (id, school_id, first_name, last_name, admission_no, "
+                    "status) VALUES (:id, :s, :fn, :ln, :adm, 'active')",
+                    {"id": student, "s": school, "fn": fn, "ln": ln, "adm": adm},
+                )
             )
         for enrol, student, c in (
             (enrol1, student1, klass),
@@ -122,9 +153,11 @@ async def _seed_world(maker: async_sessionmaker) -> World:
             (enrol3, student3, other_class),
         ):
             rows.append(
-                ("INSERT INTO enrolments (id, school_id, student_id, session_id, class_id, "
-                 "status) VALUES (:id, :s, :st, :a, :c, 'enrolled')",
-                 {"id": enrol, "s": school, "st": student, "a": session_, "c": c})
+                (
+                    "INSERT INTO enrolments (id, school_id, student_id, session_id, class_id, "
+                    "status) VALUES (:id, :s, :st, :a, :c, 'enrolled')",
+                    {"id": enrol, "s": school, "st": student, "a": session_, "c": c},
+                )
             )
         for stmt, params in rows:
             await s.execute(text(stmt), params)
@@ -233,9 +266,7 @@ class TestStudentCrud:
 
     async def test_list_name_ordered_and_filtered(self, world) -> None:
         # name-ordered by last_name: Bello, Okafor, Yusuf (seeded).
-        roster = await world.client.get(
-            "/api/v1/students", headers=world.auth(world.admin_token)
-        )
+        roster = await world.client.get("/api/v1/students", headers=world.auth(world.admin_token))
         assert roster.status_code == 200
         names = [(s["last_name"], s["first_name"]) for s in roster.json()]
         assert names[0][0] == "Bello"
@@ -363,8 +394,13 @@ class TestScope:
                     "session_id, class_id, section_id, subject_id, role) "
                     "VALUES (:id, :s, :t, :a, :c, NULL, NULL, 'form')"
                 ),
-                {"id": uuid4(), "s": world.school_id, "t": _teacher_user_id(world),
-                 "a": world.session_id, "c": world.class_id},
+                {
+                    "id": uuid4(),
+                    "s": world.school_id,
+                    "t": _teacher_user_id(world),
+                    "a": world.session_id,
+                    "c": world.class_id,
+                },
             )
             await s.commit()
 
@@ -379,8 +415,6 @@ class TestScope:
     async def test_assigned_scope_without_session_is_a_client_error(self, world) -> None:
         """The router documents session_id as required for assigned-scope
         callers (spec §7.2). Omitting it must be a clean 4xx, never a 500."""
-        r = await world.client.get(
-            "/api/v1/students", headers=world.auth(world.teacher_token)
-        )
+        r = await world.client.get("/api/v1/students", headers=world.auth(world.teacher_token))
         assert r.status_code == 422
         assert r.json()["code"] == "VALIDATION_ERROR"
