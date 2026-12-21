@@ -92,21 +92,27 @@ class PeopleService:
         class_id: UUID | None = None,
         status: str | None = None,
         q: str | None = None,
-        limit: int = 50,
-    ) -> list[Student]:
+        page_size: int = 50,
+        cursor: "Cursor | None" = None,
+        backward: bool = False,
+    ) -> tuple[list[Student], int, int, str | None, str | None]:
         """`scope` comes from access.scope_filter(grants, "students.view").
 
         - school → the whole school
         - assigned → only students in the teacher's own assignments
         - own → students have no created_by; treated as empty
+
+        Returns (page_rows, total, returned, next_cursor, prev_cursor).
         """
+        from app.platform.pagination import Cursor
+
         if session_id is None and (scope == "assigned" or class_id is not None):
             raise ProblemError(
                 VALIDATION_ERROR,
                 "session_id is required when scope is 'assigned' or filtering by class_id",
             )
         if scope == "own":
-            return []
+            return [], 0, 0, None, None
         if scope == "assigned":
             return await self._repo.list_students(
                 school_id=school_id,
@@ -115,7 +121,9 @@ class PeopleService:
                 status=status,
                 q=q,
                 teacher_user_id=teacher_user_id,
-                limit=limit,
+                page_size=page_size,
+                cursor=cursor,
+                backward=backward,
             )
         return await self._repo.list_students(
             school_id=school_id,
@@ -123,7 +131,9 @@ class PeopleService:
             class_id=class_id,
             status=status,
             q=q,
-            limit=limit,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
         )
 
     async def update_student(

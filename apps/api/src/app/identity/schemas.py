@@ -78,6 +78,8 @@ class UserCreate(BaseModel):
     email: EmailStr
     username: Annotated[str, Field(min_length=2, max_length=50)]
     password: Annotated[str, Field(min_length=8, max_length=128)]  # hashed; never plaintext in resp
+    full_name: Annotated[str, Field(min_length=1, max_length=150)] | None = None
+    staff_no: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     role_ids: list[UUID] = []
     is_super_admin: bool = False
 
@@ -85,6 +87,8 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     email: EmailStr | None = None
     username: Annotated[str, Field(min_length=2, max_length=50)] | None = None
+    full_name: Annotated[str, Field(min_length=1, max_length=150)] | None = None
+    staff_no: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     status: str | None = Field(default=None, pattern="^(active|suspended|deactivated)$")
     mfa_enabled: bool | None = None
 
@@ -96,6 +100,8 @@ class UserResponse(BaseModel):
     school_id: UUID
     email: str
     username: str
+    full_name: str | None = None
+    staff_no: str | None = None
     is_super_admin: bool
     status: str
     mfa_enabled: bool
@@ -112,6 +118,8 @@ class UserListItem(BaseModel):
     id: UUID
     email: str
     username: str
+    full_name: str | None = None
+    staff_no: str | None = None
     is_super_admin: bool
     status: str
     mfa_enabled: bool

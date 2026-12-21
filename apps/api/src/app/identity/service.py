@@ -311,16 +311,26 @@ class IdentityService:
         email: str,
         username: str,
         password: str,
+        full_name: str | None = None,
+        staff_no: str | None = None,
         is_super_admin: bool = False,
     ) -> User:
         existing = await self._repo.get_user_by_email(school_id, email)
         if existing is not None:
             raise ProblemError(CONFLICT, "A user with this email already exists")
+        if staff_no is not None:
+            duplicate = await self._repo.get_user_by_staff_no(school_id, staff_no)
+            if duplicate is not None:
+                raise ProblemError(
+                    CONFLICT, "Another staff member already has this staff number", status=409
+                )
         user = User(
             id=uuid.uuid4(),
             school_id=school_id,
             email=email,
             username=username,
+            full_name=full_name or None,
+            staff_no=staff_no or None,
             password_hash=_password_context().hash(password),
             is_super_admin=is_super_admin,
         )

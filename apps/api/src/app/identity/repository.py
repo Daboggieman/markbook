@@ -20,6 +20,13 @@ class IdentityRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_user_by_staff_no(self, school_id: UUID, staff_no: str) -> User | None:
+        """Another user in the school holding the same staff number, if any."""
+        result = await self._s.execute(
+            select(User).where(User.school_id == school_id, User.staff_no == staff_no)
+        )
+        return result.scalar_one_or_none()
+
     async def get_user_by_id(self, user_id: UUID) -> User | None:
         result = await self._s.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()

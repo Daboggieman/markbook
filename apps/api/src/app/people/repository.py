@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import Enrolment, TeacherAssignment
 from app.people.models import Guardian, Student, StudentGuardian
+from app.platform.pagination import Cursor, page_window
 
 
 class PeopleRepository:
@@ -60,15 +61,23 @@ class PeopleRepository:
         status: str | None = None,
         q: str | None = None,
         teacher_user_id: UUID | None = None,
-        limit: int = 50,
-    ) -> list[Student]:
-        """Name-ordered roster.
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Student], int, int, str | None, str | None]:
+        """Name-ordered roster with keyset pagination.
+
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor). `q` matches first/middle/last name or the student's
+        admission number / system (registration) ID, case-insensitively.
 
         `teacher_user_id` narrows to students the teacher is assigned to for
         the session (the `assigned` scope, spec §7.2): the student must have a
         live enrolment in that session whose (class_id, section_id) matches a
         teacher assignment — a NULL assignment section means the whole class.
         """
+        from sqlalchemy import or_
+
         stmt = select(Student).where(Student.school_id == school_id)
         if status is not None:
             stmt = stmt.where(Student.status == status)
@@ -96,11 +105,13 @@ class PeopleRepository:
                 .exists()
             )
         if q:
-            like = f"%{q.lower()}%"
+            needle = f"%{q.lower()}%"
             stmt = stmt.where(
-                func.lower(Student.first_name).like(like)
-                | func.lower(Student.last_name).like(like)
-                | func.lower(Student.admission_no).like(like)
+                func.lower(Student.first_name).like(needle)
+                | func.lower(Student.middle_name).like(needle)
+                | func.lower(Student.last_name).like(needle)
+                | func.lower(Student.admission_no).like(needle)
+                | func.lower(Student.system_id).like(needle)
             )
         if teacher_user_id is not None:
             if session_id is None:
@@ -125,9 +136,17 @@ class PeopleRepository:
                 )
                 .exists()
             )
-        stmt = stmt.order_by(Student.last_name, Student.first_name, Student.id).limit(limit)
-        result = await self._s.execute(stmt)
-        return list(result.scalars().all())
+        name_sort = func.concat(Student.last_name, " ", Student.first_name)
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=name_sort,
+            pk_col=Student.id,
+            sort_value_of=lambda s: f"{s.last_name} {s.first_name}",
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
 
     async def update_student(self, student: Student) -> Student:
         student.version += 1

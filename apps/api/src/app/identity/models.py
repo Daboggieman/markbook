@@ -33,6 +33,11 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(CITEXT, nullable=False)
     username: Mapped[str] = mapped_column(String(50), nullable=False)
+    # Staff identity (docs/handover_docs/11-ux-search-pagination.md): searchable
+    # display name + school-unique staff/registration number. Both optional —
+    # existing accounts predate them.
+    full_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    staff_no: Mapped[str | None] = mapped_column(String(50), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(200), nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Mirrors the userstatus enum type created by migration 0002 — declaring it

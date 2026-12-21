@@ -17,6 +17,11 @@ from app.access.service import Actor
 from app.people import schemas
 from app.people.service import PeopleService
 from app.platform.idempotency import require_idempotency_key
+from app.platform.pagination import (
+    Page,
+    parse_cursor_pair,
+    validate_page_size,
+)
 
 router = APIRouter(tags=["people"])
 
@@ -25,7 +30,7 @@ router = APIRouter(tags=["people"])
 # does not try to parse "check-duplicates" as a UUID.
 
 
-@router.get("/students", response_model=list[schemas.StudentResponse])
+@router.get("/students", response_model=Page[schemas.StudentResponse])
 async def list_students(
     auth: tuple[Actor, str] = Depends(require_with_scope("students.view")),
     session=Depends(get_actor_db),
@@ -33,13 +38,17 @@ async def list_students(
     class_id: UUID | None = Query(default=None),
     status: str | None = Query(default=None, pattern="^(active|graduated|withdrawn|archived)$"),
     q: Annotated[str | None, Query(max_length=100)] = None,
-    limit: int = Query(default=50, ge=1, le=200),
-) -> list[schemas.StudentResponse]:
-    """Roster, name-ordered. 'assigned'-scope callers see only their own
-    classes (teacher assignments, spec §7.2); requires session_id then."""
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.StudentResponse]:
+    """Roster, name-ordered, paginated. 'assigned'-scope callers see only
+    their own classes (teacher assignments, spec §7.2); requires session_id
+    then. `q` matches name or admission/registration number."""
     actor, scope = auth
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = PeopleService(session)
-    students = await service.list_students(
+    students, total, returned, next_cursor, prev_cursor = await service.list_students(
         scope=scope,
         school_id=actor.school_id,
         teacher_user_id=actor.user_id,
@@ -47,9 +56,17 @@ async def list_students(
         class_id=class_id,
         status=status,
         q=q,
-        limit=limit,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
     )
-    return [schemas.StudentResponse.model_validate(s) for s in students]
+    return Page[schemas.StudentResponse](
+        items=[schemas.StudentResponse.model_validate(s) for s in students],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.post(
