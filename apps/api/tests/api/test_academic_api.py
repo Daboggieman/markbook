@@ -39,7 +39,7 @@ class World:
     student_ids: list[UUID] = field(default_factory=list)
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
 
 async def _seed_world(maker: async_sessionmaker) -> World:
@@ -225,6 +225,17 @@ class TestSessionsAndTerms:
         )
         cur = [s["name"] for s in again.json() if s["is_current"]]
         assert cur == ["2026/2027"]
+
+    async def test_create_without_key_is_refused(self, world) -> None:
+        """Option A (spec §8): an authorized caller omitting the Idempotency-Key
+        is refused with a native missing-header 422 before the route body runs."""
+        r = await world.client.post(
+            "/api/v1/academic-sessions",
+            json={"name": "2027/2028", "is_current": False},
+            headers={"Authorization": f"Bearer {world.admin_token}"},  # no key
+        )
+        assert r.status_code == 422, r.text
+        assert any(e["loc"] == ["header", "Idempotency-Key"] for e in r.json()["detail"])
 
     async def test_duplicate_session_name_conflicts(self, world) -> None:
         r = await world.client.post(

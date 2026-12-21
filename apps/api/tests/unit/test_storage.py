@@ -45,9 +45,7 @@ class TestChecksum:
 
 
 class TestLocalStorage:
-    def test_put_writes_bytes_and_returns_their_checksum(
-        self, fs_settings: Settings
-    ) -> None:
+    def test_put_writes_bytes_and_returns_their_checksum(self, fs_settings: Settings) -> None:
         store = LocalStorage()
         key = "schools/s1/cards/a1/e1/v1.pdf"
         digest = store.put(key, b"pdf-bytes")
@@ -59,9 +57,7 @@ class TestLocalStorage:
         LocalStorage().put("a/b/c.pdf", b"x")
         assert (storage.Path(fs_settings.storage_dir) / "a" / "b" / "c.pdf").exists()
 
-    def test_presigned_get_returns_the_storage_path(
-        self, fs_settings: Settings
-    ) -> None:
+    def test_presigned_get_returns_the_storage_path(self, fs_settings: Settings) -> None:
         store = LocalStorage()
         key = "schools/s1/cards/a1/e1/v1.pdf"
         store.put(key, b"body")
@@ -84,9 +80,12 @@ class TestLocalStorage:
 class TestStorageKeyFor:
     def test_layout_is_deterministic(self) -> None:
         s, a, e = uuid4(), uuid4(), uuid4()
-        assert storage_key_for(
-            school_id=s, assessment_id=a, enrolment_id=e, kind="report-cards", doc_version=1
-        ) == f"schools/{s}/report-cards/{a}/{e}/v1.pdf"
+        assert (
+            storage_key_for(
+                school_id=s, assessment_id=a, enrolment_id=e, kind="report-cards", doc_version=1
+            )
+            == f"schools/{s}/report-cards/{a}/{e}/v1.pdf"
+        )
 
     def test_version_is_part_of_the_immutable_key(self) -> None:
         s, a, e = uuid4(), uuid4(), uuid4()
@@ -113,9 +112,7 @@ class TestGetStorage:
     def test_fs_backend_returns_local_storage(self, fs_settings: Settings) -> None:
         assert isinstance(get_storage(), LocalStorage)
 
-    def test_s3_backend_returns_s3_storage(
-        self, monkeypatch, tmp_path
-    ) -> None:
+    def test_s3_backend_returns_s3_storage(self, monkeypatch, tmp_path) -> None:
         settings = Settings(storage_backend="s3")
         monkeypatch.setattr(storage, "get_settings", lambda: settings)
         # Construction must not import boto3 (ADR 005) — assert the type and
@@ -126,9 +123,7 @@ class TestGetStorage:
 
 
 class TestS3Seam:
-    def test_missing_boto3_raises_the_documented_runtime_error(
-        self, monkeypatch
-    ) -> None:
+    def test_missing_boto3_raises_the_documented_runtime_error(self, monkeypatch) -> None:
         # Force `import boto3` to fail regardless of the venv, proving the
         # ADR 005 seam error the worker-free API surfaces.
         monkeypatch.setitem(sys.modules, "boto3", None)

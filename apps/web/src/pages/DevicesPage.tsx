@@ -10,7 +10,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
@@ -42,6 +42,7 @@ export function DevicesPage() {
     try {
       const res = await unwrap(
         api.POST("/api/v1/sync/devices/register", {
+          params: { header: { "Idempotency-Key": newIdempotencyKey() } },
           body: {
             label: String(data.get("label") ?? "") || undefined,
             platform: String(data.get("platform") ?? "") || undefined,
@@ -66,7 +67,10 @@ export function DevicesPage() {
     setError(null);
     try {
       await unwrap(api.POST("/api/v1/sync/devices/{device_id}/revoke", {
-        params: { path: { device_id: deviceId } },
+        params: {
+          header: { "Idempotency-Key": newIdempotencyKey() },
+          path: { device_id: deviceId },
+        },
       }));
       devicesQ.reload();
     } catch (err) {

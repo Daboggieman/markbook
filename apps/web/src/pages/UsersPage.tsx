@@ -15,7 +15,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
@@ -145,7 +145,10 @@ function UserRolesManager({
             if (!roleId) return;
             void run(() =>
               api.POST("/api/v1/users/{user_id}/roles", {
-                params: { path: { user_id: userId } },
+                params: {
+                  header: { "Idempotency-Key": newIdempotencyKey() },
+                  path: { user_id: userId },
+                },
                 body: { role_id: roleId },
               }),
             );
@@ -212,6 +215,7 @@ function UsersPanel({
         onSubmit={async (f) => {
           await unwrap(
             api.POST("/api/v1/auth/users", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 email: String(f.get("email") || ""),
                 username: String(f.get("username") || ""),

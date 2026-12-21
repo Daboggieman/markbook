@@ -10,7 +10,7 @@
 import type { components } from "@markbook/api-client";
 import { useState } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
@@ -59,6 +59,7 @@ export function ReportsPage() {
     try {
       const res = await unwrap(
         api.POST("/api/v1/documents/report-cards", {
+          params: { header: { "Idempotency-Key": newIdempotencyKey() } },
           body: { assessment_id: assessmentId },
         }),
       );
@@ -76,7 +77,10 @@ export function ReportsPage() {
     setNotice(null);
     try {
       const res = await unwrap(
-        api.POST("/api/v1/documents/transcripts", { body: { enrolment_id: enrolmentId } }),
+        api.POST("/api/v1/documents/transcripts", {
+          params: { header: { "Idempotency-Key": newIdempotencyKey() } },
+          body: { enrolment_id: enrolmentId },
+        }),
       );
       setNotice(`Transcript queued — job ${res.job_id?.slice(0, 8) ?? "?"}…; refresh to see the document.`);
     } catch (err) {

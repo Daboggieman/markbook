@@ -16,6 +16,7 @@ vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn() },
   tokens: { access: null, refresh: null, clear: vi.fn() },
   API_BASE_URL: "http://test",
+  newIdempotencyKey: () => "test-key",
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -124,6 +125,7 @@ describe("ReportsPage", () => {
     await user.click(transcript);
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/documents/transcripts", {
+        params: { header: { "Idempotency-Key": "test-key" } },
         body: { enrolment_id: ENROLMENT },
       }),
     );
@@ -144,6 +146,7 @@ describe("ReportsPage", () => {
     await user.click(screen.getByRole("button", { name: "Generate report cards" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/documents/report-cards", {
+        params: { header: { "Idempotency-Key": "test-key" } },
         body: { assessment_id: A1 },
       }),
     );

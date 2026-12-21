@@ -10,7 +10,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
@@ -85,6 +85,7 @@ function SessionsPanel({ canManage }: { canManage: boolean }) {
           onSubmit={async (f) => {
             await unwrap(
               api.POST("/api/v1/academic-sessions", {
+                params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                 body: {
                   name: String(f.get("name") || ""),
                   start_date: dateOrNull(String(f.get("start_date") || "")),
@@ -149,6 +150,7 @@ function TermsPanel({ sessionId, canManage }: { sessionId: string; canManage: bo
         onSubmit={async (f) => {
           await unwrap(
             api.POST("/api/v1/terms", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 session_id: sessionId,
                 name: String(f.get("name") || ""),
@@ -241,6 +243,7 @@ function LevelsAndClassesPanel({
           onSubmit={async (f) => {
             await unwrap(
               api.POST("/api/v1/classes", {
+                params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                 body: {
                   level_id: levelId,
                   name: String(f.get("name") || ""),
@@ -310,6 +313,7 @@ function ClassDetailPanel({
           onSubmit={async (f) => {
             await unwrap(
               api.POST("/api/v1/sections", {
+                params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                 body: { class_id: classId, name: String(f.get("name") || "") },
               }),
             );
@@ -340,6 +344,7 @@ function ClassDetailPanel({
           onSubmit={async (f) => {
             await unwrap(
               api.POST("/api/v1/class-subjects", {
+                params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                 body: {
                   class_id: classId,
                   subject_id: String(f.get("subject_id") || ""),
@@ -393,6 +398,7 @@ function SubjectsPanel({ canManage }: { canManage: boolean }) {
         onSubmit={async (f) => {
           await unwrap(
             api.POST("/api/v1/subjects", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 name: String(f.get("name") || ""),
                 code: String(f.get("code") || "") || null,

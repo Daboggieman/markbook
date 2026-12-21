@@ -15,6 +15,7 @@ vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn(), PUT: vi.fn() },
   tokens: { access: null, refresh: null, clear: vi.fn() },
   API_BASE_URL: "http://test",
+  newIdempotencyKey: () => "test-key",
 }));
 
 const mockedPost = vi.mocked(api.POST);
@@ -102,7 +103,10 @@ describe("WorkflowBar (§10 as UI)", () => {
     await user.click(screen.getByRole("button", { name: "Confirm Return to teacher" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/assessments/{assessment_id}/return", {
-        params: { path: { assessment_id: ASSESSMENT } },
+        params: {
+          header: { "Idempotency-Key": "test-key" },
+          path: { assessment_id: ASSESSMENT },
+        },
         body: { reason: "CA1 needs a recheck" },
       }),
     );
@@ -155,7 +159,10 @@ describe("WorkflowBar (§10 as UI)", () => {
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenLastCalledWith("/api/v1/assessments/{assessment_id}/lock", {
-        params: { path: { assessment_id: ASSESSMENT } },
+        params: {
+          header: { "Idempotency-Key": "test-key" },
+          path: { assessment_id: ASSESSMENT },
+        },
         body: {},
       }),
     );
@@ -198,7 +205,10 @@ describe("WorkflowBar (§10 as UI)", () => {
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenLastCalledWith("/api/v1/assessments/{assessment_id}/publish", {
-        params: { path: { assessment_id: ASSESSMENT } },
+        params: {
+          header: { "Idempotency-Key": "test-key" },
+          path: { assessment_id: ASSESSMENT },
+        },
         body: {},
       }),
     );

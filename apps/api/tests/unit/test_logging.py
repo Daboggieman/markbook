@@ -12,14 +12,14 @@ already allowlisted everywhere, so nothing sensitive reaches the logger).
 import json
 
 from app.platform.logging import (
+    actor_id_ctx,
     add_context,
     configure_logging,
     get_logger,
-    scrub,
-    set_request_context,
-    actor_id_ctx,
     request_id_ctx,
     school_id_ctx,
+    scrub,
+    set_request_context,
 )
 
 
@@ -91,9 +91,7 @@ class TestSetRequestContext:
 
 
 class TestConfigureLogging:
-    def test_json_renderer_emits_parseable_json_with_request_id(
-        self, capsys
-    ) -> None:
+    def test_json_renderer_emits_parseable_json_with_request_id(self, capsys) -> None:
         try:
             configure_logging(level="INFO", fmt="json")
             logger = get_logger("test.http")

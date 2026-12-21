@@ -75,7 +75,7 @@ async def idempotent_response(
     key: str,
     payload: Any,
     handler: Callable[[], Awaitable[tuple[int, dict[str, Any]]]],
-):
+) -> tuple[int, dict[str, Any]]:
     """Run `handler` once per idempotency key; replays return the stored response.
 
     `handler` is an async callable taking no args, returning (status_code, body_dict).

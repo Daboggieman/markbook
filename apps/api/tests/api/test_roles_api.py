@@ -99,7 +99,7 @@ class TestRolesLifecycle:
         token, _ = create_access_token(
             user_id=admin, school_id=school, token_version=1, session_id=uuid4()
         )
-        headers = {"Authorization": f"Bearer {token}"}
+        headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
             # catalogue
             r = await c.get("/api/v1/permissions", headers=headers)
@@ -216,7 +216,7 @@ class TestRolesLifecycle:
             # users.edit alone must NOT be able to grant a super-admin role
             r = await c.post(
                 f"/api/v1/users/{user}/roles",
-                headers={"Authorization": f"Bearer {token}"},
+                headers={"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())},
                 json={"role_id": str(sa_role)},
             )
             assert r.status_code == 403, r.text

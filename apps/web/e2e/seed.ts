@@ -11,7 +11,7 @@
  * per persona through the roles API and grants it — the same path an
  * admin's first day in the UI would take.
  */
-import { API_BASE_URL, tokens } from "../src/api/client";
+import { API_BASE_URL, newIdempotencyKey, tokens } from "../src/api/client";
 import { totpNow } from "./totp";
 
 const ADMIN = { email: "admin@seed.school", password: "Dev-Admin-2026" };
@@ -30,6 +30,8 @@ async function call(
     headers: {
       "Content-Type": "application/json",
       ...(tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {}),
+      // Every create/transition POST requires an Idempotency-Key (spec §8).
+      ...(method === "POST" ? { "Idempotency-Key": newIdempotencyKey() } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

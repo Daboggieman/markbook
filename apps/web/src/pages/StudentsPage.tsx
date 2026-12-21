@@ -9,7 +9,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
@@ -102,6 +102,7 @@ function CreateStudentPanel({ canCreate, onCreated }: { canCreate: boolean; onCr
   const create = async (draft: StudentDraft, allow: boolean) => {
     await unwrap(
       api.POST("/api/v1/students", {
+        params: { header: { "Idempotency-Key": newIdempotencyKey() } },
         body: { ...draft, guardian_ids: [], allow_duplicate: allow },
       }),
     );
@@ -231,6 +232,7 @@ function EnrolForm({ studentId, onDone }: { studentId: string; onDone: () => voi
           const section = String(f.get("section_id") || "");
           await unwrap(
             api.POST("/api/v1/enrolments", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 student_id: studentId,
                 session_id: String(f.get("session_id") || ""),
@@ -313,6 +315,7 @@ function GuardiansPanel({ studentId, canCreate }: { studentId: string; canCreate
           onSubmit={async (f) => {
             const g = await unwrap(
               api.POST("/api/v1/guardians", {
+                params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                 body: {
                   name: String(f.get("name") || ""),
                   phone: String(f.get("phone") || "") || null,
@@ -323,7 +326,10 @@ function GuardiansPanel({ studentId, canCreate }: { studentId: string; canCreate
             );
             await unwrap(
               api.POST("/api/v1/students/{student_id}/guardians", {
-                params: { path: { student_id: studentId } },
+                params: {
+                  header: { "Idempotency-Key": newIdempotencyKey() },
+                  path: { student_id: studentId },
+                },
                 body: { guardian_id: g.id, is_primary: false },
               }),
             );
@@ -417,7 +423,10 @@ function StudentsPageInner() {
                             try {
                               await unwrap(
                                 api.POST("/api/v1/students/{student_id}/archive", {
-                                  params: { path: { student_id: s.id } },
+                                  params: {
+                                    header: { "Idempotency-Key": newIdempotencyKey() },
+                                    path: { student_id: s.id },
+                                  },
                                   body: { version: s.version },
                                 }),
                               );

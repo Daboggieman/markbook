@@ -45,7 +45,7 @@ class World:
     student_ids: list[UUID] = field(default_factory=list)
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
 
 async def _seed_world(maker: async_sessionmaker) -> World:

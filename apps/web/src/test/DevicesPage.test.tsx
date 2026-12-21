@@ -15,6 +15,7 @@ vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn() },
   tokens: { access: null, refresh: null, clear: vi.fn() },
   API_BASE_URL: "http://test",
+  newIdempotencyKey: () => "test-key",
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -96,6 +97,7 @@ describe("DevicesPage", () => {
     await user.click(screen.getByRole("button", { name: "Register" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/sync/devices/register", {
+        params: { header: { "Idempotency-Key": "test-key" } },
         body: { label: "New laptop", platform: undefined },
       }),
     );
@@ -117,7 +119,7 @@ describe("DevicesPage", () => {
     await user.click(await screen.findByRole("button", { name: "Revoke Staff laptop" }));
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/sync/devices/{device_id}/revoke", {
-        params: { path: { device_id: D1 } },
+        params: { header: { "Idempotency-Key": "test-key" }, path: { device_id: D1 } },
       }),
     );
   });

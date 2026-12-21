@@ -77,7 +77,7 @@ class World:
     device_key: str | None = None
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
     def token(self, who: str) -> str:
         return self.users[who][1]

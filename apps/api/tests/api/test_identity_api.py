@@ -40,7 +40,7 @@ class World:
     teacher_id: UUID | None = None
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
 
 async def _seed_world(maker: async_sessionmaker) -> World:

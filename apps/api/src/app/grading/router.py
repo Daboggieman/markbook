@@ -106,6 +106,7 @@ async def process_results(
 
     Idempotent: a retry with the same key and body returns the stored 202
     (the original run) instead of enqueueing a second processing job."""
+
     async def handler() -> tuple[int, dict[str, str]]:
         service = GradingService(session)
         job, run = await service.enqueue_process(

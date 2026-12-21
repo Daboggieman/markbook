@@ -20,9 +20,12 @@ inconsistent. Everything here binds all routes.
   Never return unbounded lists.
 - **Optimistic concurrency:** mutable resources return `ETag`/`version` in the response.
   Updates require `If-Match` or `version` in the body; mismatch returns `409 VERSION_CONFLICT`.
-- **Idempotency:** all POSTs that create or transition accept `Idempotency-Key`. Re-sending the
-  same key returns the stored response. Store it 24 h in Redis plus the durable `sync_operations`
-  record for sync ops.
+- **Idempotency:** every POST that creates or transitions REQUIRES an `Idempotency-Key`
+  header (enforced — an authorized caller omitting it gets 422 `missing`; the four 202 long-ops
+  additionally store the response). Re-sending the same key returns the stored response; a key
+  reused with a different body is 422. Store it 24 h in Redis plus the durable `sync_operations`
+  record for sync ops. Exempt by design: the auth endpoints, `students/check-duplicates`, and
+  `sync/push` (durable dedupe already).
 - Every request gets an `X-Request-Id` header. Echo it in logs and in the audit event.
 - Long operations return `202 Accepted` with `{job_id, status_url}`. The caller polls
   `GET /jobs/{id}`.

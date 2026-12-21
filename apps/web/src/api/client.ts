@@ -119,8 +119,9 @@ const IDEMPOTENCY_EXCLUDED = [
 /** A unique key per logical attempt. Prefers crypto.randomUUID (secure
  * context) with a simple fallback for environments without it (old jsdom,
  * some test runners) — the server only requires a non-empty string, and the
- * key is reused across the seam's own 401-refresh replay of the same call. */
-function newIdempotencyKey(): string {
+ * value travels inside the Request, so the seam reuses it when it replays
+ * the same call after a 401-refresh. */
+export function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }

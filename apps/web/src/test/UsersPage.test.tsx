@@ -13,6 +13,9 @@ type Profile = components["schemas"]["UserProfileResponse"];
 
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },
+  tokens: { access: null, refresh: null, clear: vi.fn() },
+  API_BASE_URL: "http://test",
+  newIdempotencyKey: () => "test-key",
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -146,6 +149,7 @@ describe("UsersPage", () => {
 
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/auth/users", {
+        params: { header: { "Idempotency-Key": "test-key" } },
         body: {
           email: "new@x.local",
           username: "newbie",

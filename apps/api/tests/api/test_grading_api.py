@@ -119,7 +119,7 @@ class World:
     se_ids: list[UUID] = field(default_factory=list)
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
 
 async def _seed_world(maker: async_sessionmaker) -> World:
@@ -709,3 +709,63 @@ class TestJobReplay:
             )
         ).json()
         assert len(runs) == 1  # no second run materialised
+
+
+class TestProcessIdempotency:
+    """Option A long-op dedupe (spec §8): /process stores its 202 response
+    under the Idempotency-Key, so a retry replays it instead of enqueueing
+    another job."""
+
+    async def test_same_key_replays_stored_response(self, world) -> None:
+        await _enter_golden(world)
+        scheme_id = await _create_scheme(world)
+        await _activate(world, scheme_id)
+
+        key = str(uuid4())
+        payload = {"scheme_id": str(scheme_id)}
+        headers = {**world.auth(world.admin_token), "Idempotency-Key": key}
+        url = f"/api/v1/assessments/{world.assessment_id}/process"
+
+        first = await world.client.post(url, json=payload, headers=headers)
+        assert first.status_code == 202, first.text
+
+        # Same key + same body replays the ORIGINAL 202, same job id — the
+        # handler never ran again, so no second job was enqueued.
+        second = await world.client.post(url, json=payload, headers=headers)
+        assert second.status_code == 202, second.text
+        assert second.json() == first.json()
+
+    async def test_same_key_different_body_is_422(self, world) -> None:
+        await _enter_golden(world)
+        scheme_id = await _create_scheme(world)
+        await _activate(world, scheme_id)
+
+        key = str(uuid4())
+        headers = {**world.auth(world.admin_token), "Idempotency-Key": key}
+        url = f"/api/v1/assessments/{world.assessment_id}/process"
+
+        first = await world.client.post(url, json={"scheme_id": str(scheme_id)}, headers=headers)
+        assert first.status_code == 202, first.text
+
+        # A different body under the same key conflicts (fingerprint mismatch)
+        # before any handler runs → 422.
+        other = await world.client.post(url, json={"scheme_id": str(uuid4())}, headers=headers)
+        assert other.status_code == 422, other.text
+        assert other.json()["code"] == "VALIDATION_ERROR"
+
+    async def test_authorized_call_without_key_is_422(self, world) -> None:
+        """The key is required even when auth succeeds: an authorized caller
+        who omits the header is refused with a missing-header 422, so nothing
+        can be created/transitioned without a key (auth runs first, then the
+        key check fires before the route body)."""
+        await _enter_golden(world)
+        scheme_id = await _create_scheme(world)
+        await _activate(world, scheme_id)
+
+        r = await world.client.post(
+            f"/api/v1/assessments/{world.assessment_id}/process",
+            json={"scheme_id": str(scheme_id)},
+            headers={"Authorization": f"Bearer {world.admin_token}"},  # no key
+        )
+        assert r.status_code == 422, r.text
+        assert any(e["loc"] == ["header", "Idempotency-Key"] for e in r.json()["detail"])

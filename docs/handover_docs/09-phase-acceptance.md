@@ -488,32 +488,59 @@ exercised only indirectly today — idempotency via the grading/import
 paths, storage via render+jobs, logging via middleware).
 
 **A fourth pass (2026-12-19 overnight) targeted those three still-thin
-modules directly and surfaced ONE genuine decision, left to the owner.**
-Build-doc §8 (API conventions) requires an `Idempotency-Key` on "all POSTs
-that create or transition", stored 24 h in Redis; `platform/idempotency.py`
-implements exactly that contract. A repo-wide check found the helpers have
-**zero call sites in `src`**: no route requires or honors the header, no
-client (`packages/api-client` generated schema or `apps/web`) sends one,
-and the only enforced idempotency path is the separate durable
-`sync_operations` dedupe (Phase 7). Same for `platform/logging.scrub()` —
-a documented denylist scrubber with no caller; today that is a docstring
-gap, not a leak, because every log call site passes machine fields only
-(method/path/status/job_id/code/error strings) — no email/password/token/
-dob/phone/address key reaches the logger. The LIVE consequence of the
-un-wired idempotency: the retry-prone 202 long-ops
-(`POST /assessments/{id}/process`, `POST /assessments/{id}/scores/import`,
-`POST /documents/report-cards`, `POST /documents/transcripts`) can be
-double-enqueued on a client retry, because no key dedupes an identical
-re-submit. Options for the owner: **(A)** require the key on every
-create/transition POST — contract change; regenerate the TS client, update
-the web app and all call sites plus tests; **(B)** honor an OPTIONAL key on
-the four long-ops only — backward compatible, the client adds keys where
-retries matter; **(C)** rely on the existing constraint-based idempotency
-(optimistic-concurrency 409s, duplicate guards, state-machine 409s, durable
-sync dedupe) and delete the dead module. Nothing was decided — the module's
-documented contract is now pinned by direct unit tests
-(tests/unit/test_idempotency.py) so any of the three is cheap and safe to
-do later.
+modules directly and surfaced ONE genuine decision, left to the owner:
+Option **A** (require the Idempotency-Key on every create/transition POST),
+**B** (optional key on the four long-ops only), or **C** (constraint-based
+idempotency + delete the dead module).**
+
+**Option A was chosen by the owner and is DONE (2026-12-20).** Spec §8's
+contract — "all POSTs that create or transition accept Idempotency-Key" — is
+now enforced end to end:
+
+- **API** — `require_idempotency_key` is on all **36** create/transition POSTs
+  across the 8 routers (academic 9, access 3, assessment 5, documents 2,
+  grading 3, identity 1, people 4, sync 2, workflow 7). Declared as a Header
+  dependency, FastAPI surfaces it `required: true` in OpenAPI and returns its
+  native 422 `missing` error when an authorized caller omits it. The **4
+  retry-prone 202 long-ops** (`POST /assessments/{id}/process`,
+  `POST /assessments/{id}/scores/import`, `POST /documents/report-cards`,
+  `POST /documents/transcripts`) additionally route through
+  `idempotent_response`: the keyed 202 is stored in Redis for 24 h, identical
+  re-submits replay the stored response (same job id), and a reused key with a
+  different body is rejected 422 — no more double-enqueue on a client retry.
+  **Excluded** (spec §8's escape hatches, durable dedupe already elsewhere):
+  `auth/login|logout|reauth|refresh`, `auth/users/me/mfa/verify`,
+  `students/check-duplicates` (unique constraint dedupes), `sync/push` (durable
+  `sync_operations` dedupe, Phase 7).
+- **Client** — `apps/web/src/api/client.ts` generates a fresh key per POST
+  (`newIdempotencyKey`) and reuses it across the 401-refresh replay (correct
+  dedupe semantics); the 19 web POST call sites pass it explicitly.
+  `packages/api-client/openapi.json` + generated `schema.d.ts` regenerated; a
+  pinned check shows exactly the 36 ops with `Idempotency-Key` required and
+  the 7 exclusions absent. `apps/web/e2e/seed.ts` sends keys on its raw API
+  POSTs. CI breakage gate passes (81 ops checked, no breaking changes).
+- **Tests** — full API suite **360 passed**, web **51 passed** (tsc clean),
+  ruff clean. New: `tests/api/test_idempotency_api.py` (HTTP seam, DB-free),
+  `TestProcessIdempotency` in grading (replay → same job id, same-key-same-body;
+  same-key-different-body → 422; authorized caller without the key → 422) and a
+  `test_create_without_key_is_refused` in academic. The enforcement ordering is
+  worth knowing: on every route **auth runs before the key dependency**, so an
+  unauthenticated/unauthorized caller is rejected 401/403 before the key is
+  ever inspected, and an AUTHORIZED caller omitting the key is refused with
+  FastAPI's native 422. And `platform/logging.scrub()` — the fourth pass's
+  other finding — stays a docstring gap only because every log call site
+  passes machine fields; the committed scrubbed fields are documented at
+  `docs/18-data-export-format.md` (verified 2026-12-20, §20 sweep).
+- **Known edge — concurrent same-key replay, documented, not changed.** The
+  `idempotent_response` dedupe is a read-then-write (`GET`, run handler, `SET`),
+  so two requests arriving with the **same fresh key simultaneously** both miss
+  the initial read, both run the handler, and both enqueue a job — the stored
+  response then names only the last writer's job. Sequential retries (a client's
+  retry-after-timeout, the case §8 exists for) are fully deduped; the gap needs
+  two actors sharing one key in the same instant. Same-shape as the sync replay
+  race (note #6 above): clients generate fresh keys per POST, so a deterministic
+  fix (an in-flight marker through `SET NX`, or a Lua compare-and-set) is left
+  as a deliberate, owner-visible decision rather than slipped in unrecorded.
 
 ---
 

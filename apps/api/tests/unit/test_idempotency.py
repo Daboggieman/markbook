@@ -87,7 +87,7 @@ class TestRedisKey:
     def test_is_hashed_and_prefixed(self) -> None:
         out = idem._redis_key("the-key")
         assert out.startswith("idem:")
-        assert out == "idem:" + idem._redis_key("the-key")[len("idem:"):]
+        assert out == "idem:" + idem._redis_key("the-key")[len("idem:") :]
         assert out != "idem:the-key"  # never the raw key
 
     def test_deterministic(self) -> None:
@@ -107,9 +107,7 @@ class TestParseStored:
 
 
 class TestIdempotentResponse:
-    async def test_first_call_runs_handler_and_stores_with_ttl(
-        self, fake_redis: FakeRedis
-    ) -> None:
+    async def test_first_call_runs_handler_and_stores_with_ttl(self, fake_redis: FakeRedis) -> None:
         calls = 0
 
         async def handler() -> tuple[int, dict]:
@@ -124,9 +122,7 @@ class TestIdempotentResponse:
         assert fake_redis.data[redis_key]
         assert fake_redis.ttls[redis_key] == 60 * 60 * 24  # 24 h per spec §8
 
-    async def test_replay_returns_stored_without_rerunning(
-        self, fake_redis: FakeRedis
-    ) -> None:
+    async def test_replay_returns_stored_without_rerunning(self, fake_redis: FakeRedis) -> None:
         calls = 0
 
         async def handler() -> tuple[int, dict]:
@@ -156,11 +152,10 @@ class TestIdempotentResponse:
         assert ei.value.status == 422
         assert calls == 1
 
-    async def test_replay_casts_stored_status_to_int(
-        self, fake_redis: FakeRedis
-    ) -> None:
-        stored = json.dumps({"fingerprint": idem._fingerprint({"a": 1}),
-                             "status": "201", "body": {"ok": True}})
+    async def test_replay_casts_stored_status_to_int(self, fake_redis: FakeRedis) -> None:
+        stored = json.dumps(
+            {"fingerprint": idem._fingerprint({"a": 1}), "status": "201", "body": {"ok": True}}
+        )
         fake_redis.data[idem._redis_key("k")] = stored
 
         async def handler() -> tuple[int, dict]:

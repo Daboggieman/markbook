@@ -7,7 +7,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
 import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
@@ -123,6 +123,7 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
           const section = String(f.get("section_id") || "");
           await unwrap(
             api.POST("/api/v1/assessments", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 term_id: String(f.get("term_id") || ""),
                 class_id: String(f.get("class_id") || ""),
