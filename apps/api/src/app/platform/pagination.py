@@ -135,7 +135,7 @@ def keyset_order(sort_col: Any, pk_col: Any, *, backward: bool, descending: bool
     else:
         fwd = [sort_col.asc(), pk_col.asc()]
     if backward:
-        return [c._negate() for c in fwd]
+        return [col.asc() if it_is_desc else col.desc() for col, it_is_desc in zip(fwd, (descending, descending))]
     return fwd
 
 
