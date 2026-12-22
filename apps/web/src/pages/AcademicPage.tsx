@@ -13,8 +13,16 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
-import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
+import {
+  DataTable,
+  Empty,
+  ErrorBanner,
+  Field,
+  Loading,
+  Panel,
+} from "../components/ui";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+import { fmtDate } from "../lib/date";
 
 type Session = components["schemas"]["AcademicSessionResponse"];
 type Term = components["schemas"]["TermResponse"];
@@ -74,7 +82,10 @@ function CreateForm({
 }
 
 function SessionsPanel({ canManage }: { canManage: boolean }) {
-  const q = useApiQuery(() => unwrap(api.GET("/api/v1/academic-sessions", {})), []);
+  const q = useApiQuery(
+    () => unwrap(api.GET("/api/v1/academic-sessions", {})),
+    [],
+  );
   const [selected, setSelected] = useState<string | null>(null);
   return (
     <>
@@ -119,7 +130,7 @@ function SessionsPanel({ canManage }: { canManage: boolean }) {
               <tr key={s.id}>
                 <td>{s.name}</td>
                 <td>
-                  {s.start_date ?? "—"} → {s.end_date ?? "—"}
+                  {fmtDate(s.start_date) || "—"} → {fmtDate(s.end_date) || "—"}
                 </td>
                 <td>{s.is_current ? "✓" : ""}</td>
                 <td>
@@ -137,9 +148,20 @@ function SessionsPanel({ canManage }: { canManage: boolean }) {
   );
 }
 
-function TermsPanel({ sessionId, canManage }: { sessionId: string; canManage: boolean }) {
+function TermsPanel({
+  sessionId,
+  canManage,
+}: {
+  sessionId: string;
+  canManage: boolean;
+}) {
   const q = useApiQuery(
-    () => unwrap(api.GET("/api/v1/terms", { params: { query: { session_id: sessionId } } })),
+    () =>
+      unwrap(
+        api.GET("/api/v1/terms", {
+          params: { query: { session_id: sessionId } },
+        }),
+      ),
     [sessionId],
   );
   return (
@@ -182,7 +204,9 @@ function TermsPanel({ sessionId, canManage }: { sessionId: string; canManage: bo
       </CreateForm>
       {q.loading && <Loading />}
       {q.error && <ErrorBanner message={q.error} />}
-      {q.data && q.data.length === 0 && <Empty label="No terms in this session." />}
+      {q.data && q.data.length === 0 && (
+        <Empty label="No terms in this session." />
+      )}
       {q.data && q.data.length > 0 && (
         <DataTable headers={["Name", "Ordinal", "Dates", "Current"]}>
           {q.data.map((t: Term) => (
@@ -190,7 +214,7 @@ function TermsPanel({ sessionId, canManage }: { sessionId: string; canManage: bo
               <td>{t.name}</td>
               <td>{t.ordinal}</td>
               <td>
-                {t.start_date ?? "—"} → {t.end_date ?? "—"}
+                {fmtDate(t.start_date) || "—"} → {fmtDate(t.end_date) || "—"}
               </td>
               <td>{t.is_current ? "✓" : ""}</td>
             </tr>
@@ -208,12 +232,19 @@ function LevelsAndClassesPanel({
   canManage: boolean;
   onClassSelected: (classId: string) => void;
 }) {
-  const levelsQ = useApiQuery(() => unwrap(api.GET("/api/v1/educational-levels", {})), []);
+  const levelsQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/educational-levels", {})),
+    [],
+  );
   const [levelId, setLevelId] = useState<string | null>(null);
   const classesQ = useApiQuery(
     () =>
       levelId
-        ? unwrap(api.GET("/api/v1/classes", { params: { query: { level_id: levelId } } }))
+        ? unwrap(
+            api.GET("/api/v1/classes", {
+              params: { query: { level_id: levelId } },
+            }),
+          )
         : Promise.resolve([] as Class[]),
     [levelId],
   );
@@ -294,16 +325,30 @@ function ClassDetailPanel({
   canManage: boolean;
 }) {
   const sectionsQ = useApiQuery(
-    () => unwrap(api.GET("/api/v1/sections", { params: { query: { class_id: classId } } })),
+    () =>
+      unwrap(
+        api.GET("/api/v1/sections", {
+          params: { query: { class_id: classId } },
+        }),
+      ),
     [classId],
   );
-  const subjectsQ = useApiQuery(() => unwrap(api.GET("/api/v1/subjects", {})), []);
+  const subjectsQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/subjects", {})),
+    [],
+  );
   const csQ = useApiQuery(
-    () => unwrap(api.GET("/api/v1/class-subjects", { params: { query: { class_id: classId } } })),
+    () =>
+      unwrap(
+        api.GET("/api/v1/class-subjects", {
+          params: { query: { class_id: classId } },
+        }),
+      ),
     [classId],
   );
   const subjectName = (subjectId: string): string =>
-    (subjectsQ.data ?? []).find((s: Subject) => s.id === subjectId)?.name ?? subjectId.slice(0, 8);
+    (subjectsQ.data ?? []).find((s: Subject) => s.id === subjectId)?.name ??
+    subjectId.slice(0, 8);
   return (
     <>
       <Panel title="Sections of selected class">
@@ -326,7 +371,9 @@ function ClassDetailPanel({
         </CreateForm>
         {sectionsQ.loading && <Loading />}
         {sectionsQ.error && <ErrorBanner message={sectionsQ.error} />}
-        {sectionsQ.data && sectionsQ.data.length === 0 && <Empty label="No sections." />}
+        {sectionsQ.data && sectionsQ.data.length === 0 && (
+          <Empty label="No sections." />
+        )}
         {sectionsQ.data && sectionsQ.data.length > 0 && (
           <DataTable headers={["Name"]}>
             {sectionsQ.data.map((s: Section) => (
@@ -372,7 +419,9 @@ function ClassDetailPanel({
         </CreateForm>
         {csQ.loading && <Loading />}
         {csQ.error && <ErrorBanner message={csQ.error} />}
-        {csQ.data && csQ.data.length === 0 && <Empty label="No subjects assigned." />}
+        {csQ.data && csQ.data.length === 0 && (
+          <Empty label="No subjects assigned." />
+        )}
         {csQ.data && csQ.data.length > 0 && (
           <DataTable headers={["Subject", "Optional"]}>
             {csQ.data.map((cs: ClassSubject) => (
@@ -439,11 +488,16 @@ export function AcademicPage() {
   return (
     <section>
       <h2>Academic setup</h2>
-      <p className="page-note">Sessions and terms first; then levels, classes and subjects.</p>
+      <p className="page-note">
+        Sessions and terms first; then levels, classes and subjects.
+      </p>
       <div className="page-grid">
         <SessionsPanel canManage={canManage} />
         <div className="page-stack">
-          <LevelsAndClassesPanel canManage={canManage} onClassSelected={setClassId} />
+          <LevelsAndClassesPanel
+            canManage={canManage}
+            onClassSelected={setClassId}
+          />
           <SubjectsPanel canManage={canManage} />
         </div>
         <div className="page-stack">

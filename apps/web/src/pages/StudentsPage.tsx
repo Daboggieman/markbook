@@ -22,6 +22,7 @@ import {
   Pager,
 } from "../components/ui";
 import { usePagedQuery } from "../hooks/usePagedQuery";
+import { fmtDate } from "../lib/date";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
 
 type Student = components["schemas"]["StudentResponse"];
@@ -201,7 +202,7 @@ function CreateStudentPanel({
                 <td>
                   {c.first_name} {c.last_name}
                 </td>
-                <td>{c.dob ?? "—"}</td>
+                <td>{fmtDate(c.dob) || "—"}</td>
                 <td>{c.admission_no ?? "—"}</td>
                 <td>{Math.round(c.similarity * 100)}%</td>
               </tr>
@@ -519,7 +520,7 @@ function StudentsPageInner() {
                         ? "Female"
                         : (s.sex ?? "—")}
                   </td>
-                  <td>{s.dob ?? "—"}</td>
+                  <td>{fmtDate(s.dob) || "—"}</td>
                   <td>{s.status}</td>
                   <td>
                     {s.status === "active" && (

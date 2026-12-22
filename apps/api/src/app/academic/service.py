@@ -106,6 +106,41 @@ class AcademicService:
     async def list_levels(self, school_id: UUID) -> list[EducationalLevel]:
         return await self._repo.list_levels(school_id)
 
+    async def get_level(self, school_id: UUID, level_id: UUID) -> EducationalLevel:
+        return await self._one_or_404(
+            EducationalLevel, school_id=school_id, id_=level_id, label="Educational level"
+        )
+
+    async def create_level(self, school_id: UUID, data: schemas.EducationalLevelCreate) -> EducationalLevel:
+        level = EducationalLevel(
+            school_id=school_id, name=data.name.strip(), ordinal=data.ordinal
+        )
+        try:
+            return await self._repo.create_level(level)
+        except IntegrityError as exc:
+            raise ProblemError(CONFLICT, "A level with that name already exists") from exc
+
+    async def update_level(
+        self, school_id: UUID, level_id: UUID, data: schemas.EducationalLevelUpdate
+    ) -> EducationalLevel:
+        level = await self.get_level(school_id, level_id)
+        try:
+            return await self._repo.update_level(
+                level, name=data.name.strip(), ordinal=data.ordinal
+            )
+        except IntegrityError as exc:
+            raise ProblemError(CONFLICT, "A level with that name already exists") from exc
+
+    async def delete_level(self, school_id: UUID, level_id: UUID) -> None:
+        level = await self.get_level(school_id, level_id)
+        if await self._repo.count_classes_for_level(school_id, level_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Level in use — delete or move its classes first",
+                status=409,
+            )
+        await self._repo.delete_level(level)
+
     async def create_class(self, school_id: UUID, data: schemas.ClassCreate) -> Class:
         await self._one_or_404(
             EducationalLevel, school_id=school_id, id_=data.level_id, label="Educational level"
@@ -155,16 +190,30 @@ class AcademicService:
     ) -> ClassSubject:
         await self.get_class(school_id, data.class_id)
         await self._one_or_404(Subject, school_id=school_id, id_=data.subject_id, label="Subject")
+        if data.section_id is not None:
+            section = await self._s.scalar(
+                select(Section).where(
+                    Section.school_id == school_id,
+                    Section.id == data.section_id,
+                    Section.class_id == data.class_id,
+                )
+            )
+            if section is None:
+                raise ProblemError(NOT_FOUND, "Section not found in that class", status=404)
         class_subject = ClassSubject(
             school_id=school_id,
             class_id=data.class_id,
             subject_id=data.subject_id,
+            section_id=data.section_id,
             is_optional=data.is_optional,
         )
         try:
             return await self._repo.create_class_subject(class_subject)
         except IntegrityError as exc:
-            raise ProblemError(CONFLICT, "That subject is already offered by the class") from exc
+            raise ProblemError(
+                CONFLICT,
+                "That subject is already offered — to the whole class or that section",
+            ) from exc
 
     # ---- enrolments ---------------------------------------------------------------
 
@@ -219,7 +268,10 @@ class AcademicService:
             started_on=datetime.now(UTC).date(),
         )
         await self._repo.create_enrolment(enrolment)
-        class_subjects = await self._repo.list_class_subjects(class_id)
+        # Section scope (owner decision 2026-12-22): a student takes whole-class
+        # subjects plus the ones offered to their section; no section → only
+        # whole-class. Frozen here as subject_enrolments.
+        class_subjects = await self._repo.list_class_subjects_for_section(class_id, section_id)
         await self._repo.create_subject_enrolments(
             [
                 SubjectEnrolment(

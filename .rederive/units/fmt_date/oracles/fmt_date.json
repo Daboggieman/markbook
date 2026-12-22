@@ -1,0 +1,136 @@
+{
+ "unit": "fmt_date",
+ "sig": "fmtDate(value: json) -> text",
+ "encoding": "sir-canonical-v1",
+ "frozen": [
+  {
+   "name": "v0",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-01-05",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "05/01/2026",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v1",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-12-21",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "21/12/2026",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v2",
+   "fn": 1,
+   "args": [
+    {
+     "t": "none"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v3",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v4",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "not-a-date",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v5",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-01-05T09:30:00Z",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "05/01/2026",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v7",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2024-02-29",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "29/02/2024",
+    "cu": "utf8"
+   }
+  }
+ ],
+ "heldout": [
+  {
+   "name": "v6",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-01-05T09:30:00+02:00",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "05/01/2026",
+    "cu": "utf8"
+   }
+  }
+ ],
+ "canonicalSha256": "feb28d53931d27c0f88b41d811770a8681e29da7a8e9c407e8eb27a4b21484cb"
+}

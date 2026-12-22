@@ -65,6 +65,16 @@ class TermResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class EducationalLevelCreate(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    ordinal: Annotated[int, Field(ge=1, le=100)]
+
+
+class EducationalLevelUpdate(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    ordinal: Annotated[int, Field(ge=1, le=100)]
+
+
 class EducationalLevelResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -73,6 +83,8 @@ class EducationalLevelResponse(BaseModel):
     name: str
     ordinal: int
     created_at: datetime
+    updated_at: datetime
+    version: int
 
 
 class ClassCreate(BaseModel):
@@ -125,6 +137,7 @@ class SubjectResponse(BaseModel):
 class ClassSubjectCreate(BaseModel):
     class_id: UUID
     subject_id: UUID
+    section_id: UUID | None = None  # None = offered to the whole class
     is_optional: bool = False
 
 
@@ -135,6 +148,7 @@ class ClassSubjectResponse(BaseModel):
     school_id: UUID
     class_id: UUID
     subject_id: UUID
+    section_id: UUID | None
     is_optional: bool
     created_at: datetime
 

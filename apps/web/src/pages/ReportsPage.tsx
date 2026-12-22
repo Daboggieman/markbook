@@ -24,6 +24,7 @@ import {
 } from "../components/ui";
 import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+import { fmtDate } from "../lib/date";
 
 type Assessment = components["schemas"]["AssessmentResponse"];
 type DocumentItem = components["schemas"]["DocumentListItem"];
@@ -203,7 +204,7 @@ export function ReportsPage() {
                 <td>{d.kind}</td>
                 <td>v{d.doc_version}</td>
                 <td>{d.correction_reason ?? "—"}</td>
-                <td>{new Date(d.published_at).toLocaleDateString()}</td>
+                <td>{fmtDate(d.published_at)}</td>
                 <td>
                   <button
                     type="button"

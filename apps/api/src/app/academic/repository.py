@@ -11,7 +11,7 @@ results (Phase 4) that reference `enrolment_id` keep their context
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import (
@@ -100,6 +100,35 @@ class AcademicRepository:
         )
         return list(result.scalars().all())
 
+    async def get_level(self, school_id: UUID, level_id: UUID) -> EducationalLevel | None:
+        result = await self._s.execute(
+            select(EducationalLevel).where(
+                EducationalLevel.school_id == school_id, EducationalLevel.id == level_id
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def update_level(
+        self, level: EducationalLevel, *, name: str, ordinal: int
+    ) -> EducationalLevel:
+        level.name = name
+        level.ordinal = ordinal
+        level.version += 1
+        await self._s.flush()
+        return level
+
+    async def count_classes_for_level(self, school_id: UUID, level_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(Class)
+            .where(Class.school_id == school_id, Class.level_id == level_id)
+        )
+        return int(result.scalar_one())
+
+    async def delete_level(self, level: EducationalLevel) -> None:
+        await self._s.delete(level)
+        await self._s.flush()
+
     async def create_class(self, klass: Class) -> Class:
         self._s.add(klass)
         await self._s.flush()
@@ -156,9 +185,30 @@ class AcademicRepository:
         return class_subject
 
     async def list_class_subjects(self, class_id: UUID) -> list[ClassSubject]:
+        """Every subject row for the class — whole-class plus each section's
+        own rows. This is the management view; the section filter belongs to
+        `list_class_subjects_for_section`."""
         result = await self._s.execute(
-            select(ClassSubject).where(ClassSubject.class_id == class_id)
+            select(ClassSubject)
+            .where(ClassSubject.class_id == class_id)
+            .order_by(ClassSubject.created_at)
         )
+        return list(result.scalars().all())
+
+    async def list_class_subjects_for_section(
+        self, class_id: UUID, section_id: UUID | None
+    ) -> list[ClassSubject]:
+        """The subject set a student can be enrolled in: whole-class rows
+        (section_id IS NULL) always, plus the section's own rows when the
+        enrolment has one. Built and frozen at enrolment time."""
+        stmt = select(ClassSubject).where(ClassSubject.class_id == class_id)
+        if section_id is not None:
+            stmt = stmt.where(
+                (ClassSubject.section_id.is_(None)) | (ClassSubject.section_id == section_id)
+            )
+        else:
+            stmt = stmt.where(ClassSubject.section_id.is_(None))
+        result = await self._s.execute(stmt.order_by(ClassSubject.created_at))
         return list(result.scalars().all())
 
     # ---- enrolments -------------------------------------------------------------

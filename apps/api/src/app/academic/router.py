@@ -92,6 +92,51 @@ async def list_levels(
     return [schemas.EducationalLevelResponse.model_validate(r) for r in rows]
 
 
+@router.post(
+    "/educational-levels",
+    response_model=schemas.EducationalLevelResponse,
+    status_code=201,
+)
+async def create_level(
+    body: schemas.EducationalLevelCreate,
+    _key: str = Depends(require_idempotency_key),
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> schemas.EducationalLevelResponse:
+    service = AcademicService(session)
+    row = await service.create_level(actor.school_id, body)
+    await session.commit()
+    return schemas.EducationalLevelResponse.model_validate(row)
+
+
+@router.patch(
+    "/educational-levels/{level_id}",
+    response_model=schemas.EducationalLevelResponse,
+)
+async def update_level(
+    level_id: UUID,
+    body: schemas.EducationalLevelUpdate,
+    _key: str = Depends(require_idempotency_key),
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> schemas.EducationalLevelResponse:
+    service = AcademicService(session)
+    row = await service.update_level(actor.school_id, level_id, body)
+    await session.commit()
+    return schemas.EducationalLevelResponse.model_validate(row)
+
+
+@router.delete("/educational-levels/{level_id}", status_code=204)
+async def delete_level(
+    level_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    service = AcademicService(session)
+    await service.delete_level(actor.school_id, level_id)
+    await session.commit()
+
+
 @router.get("/classes", response_model=list[schemas.ClassResponse])
 async def list_classes(
     level_id: UUID | None = Query(default=None),

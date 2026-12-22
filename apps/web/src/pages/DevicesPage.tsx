@@ -23,6 +23,7 @@ import {
 } from "../components/ui";
 import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap } from "../hooks/useApiQuery";
+import { fmtDate, fmtDateTime } from "../lib/date";
 
 type DeviceItem = components["schemas"]["DeviceListItem"];
 
@@ -153,11 +154,9 @@ export function DevicesPage() {
                 <tr key={d.id}>
                   <td>{d.label ?? "—"}</td>
                   <td>{d.platform ?? "—"}</td>
-                  <td>{new Date(d.registered_at).toLocaleDateString()}</td>
+                  <td>{fmtDate(d.registered_at)}</td>
                   <td>
-                    {d.last_seen_at
-                      ? new Date(d.last_seen_at).toLocaleString()
-                      : "never"}
+                    {d.last_seen_at ? fmtDateTime(d.last_seen_at) : "never"}
                   </td>
                   <td>
                     {d.revoked_at ? (
