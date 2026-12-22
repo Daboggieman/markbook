@@ -307,7 +307,8 @@ class WorkflowService:
         (or the failed run resolved) before approval."""
         from app.grading.service import GradingService
 
-        runs = await GradingService(self._s).list_runs(school_id, assessment_id)
+        window = await GradingService(self._s).list_runs(school_id, assessment_id)
+        runs = window[0]
         if not runs or runs[0].status != "succeeded":
             raise ProblemError(
                 INVALID_STATE_TRANSITION,

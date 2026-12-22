@@ -20,6 +20,7 @@ from app.platform.errors import (
     VERSION_CONFLICT,
     ProblemError,
 )
+from app.platform.pagination import Cursor
 
 CHECK_SIMILARITY = 0.6  # report threshold (check-duplicates endpoint)
 BLOCK_SIMILARITY = 0.85  # creation block threshold
@@ -93,7 +94,7 @@ class PeopleService:
         status: str | None = None,
         q: str | None = None,
         page_size: int = 50,
-        cursor: "Cursor | None" = None,
+        cursor: Cursor | None = None,
         backward: bool = False,
     ) -> tuple[list[Student], int, int, str | None, str | None]:
         """`scope` comes from access.scope_filter(grants, "students.view").
@@ -104,8 +105,6 @@ class PeopleService:
 
         Returns (page_rows, total, returned, next_cursor, prev_cursor).
         """
-        from app.platform.pagination import Cursor
-
         if session_id is None and (scope == "assigned" or class_id is not None):
             raise ProblemError(
                 VALIDATION_ERROR,

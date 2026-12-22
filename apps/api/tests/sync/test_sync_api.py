@@ -381,7 +381,7 @@ class TestDeviceLifecycle:
         # the device list shows both, no key material
         r = await w.client.get("/api/v1/sync/devices", headers=w.auth(w.token("teacher")))
         assert r.status_code == 200
-        devices = r.json()
+        devices = r.json()["items"]
         assert len(devices) == 2
         assert all("device_key" not in d for d in devices)
 

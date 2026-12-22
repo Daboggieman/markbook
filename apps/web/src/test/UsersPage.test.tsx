@@ -64,7 +64,11 @@ function renderUsersPage(perms: [string, string][]) {
 
 /** The list GET resolves with these rows; each test re-points it. */
 function getUsersReturns(rows: UserListItem[]) {
-  mockedGet.mockResolvedValue({ data: rows, error: undefined, response: new Response() });
+  mockedGet.mockResolvedValue({
+    data: { items: rows, total: rows.length, page_size: 50, next_cursor: null, prev_cursor: null },
+    error: undefined,
+    response: new Response(),
+  });
 }
 
 beforeEach(() => {
@@ -154,6 +158,8 @@ describe("UsersPage", () => {
           email: "new@x.local",
           username: "newbie",
           password: "s3cret!",
+          full_name: null,
+          staff_no: null,
           role_ids: [],
           is_super_admin: false,
         },

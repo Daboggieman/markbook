@@ -21,6 +21,7 @@ from app.access.service import Actor
 from app.assessment import schemas
 from app.assessment.service import AssessmentService
 from app.platform.idempotency import idempotent_response, require_idempotency_key
+from app.platform.pagination import Page, parse_cursor_pair, validate_page_size
 
 router = APIRouter(tags=["assessment"])
 
@@ -128,7 +129,7 @@ async def create_assessment(
     return schemas.AssessmentResponse.model_validate(row)
 
 
-@router.get("/assessments", response_model=list[schemas.AssessmentResponse])
+@router.get("/assessments", response_model=Page[schemas.AssessmentResponse])
 async def list_assessments(
     auth: tuple[Actor, str] = Depends(require_with_scope("assessments.view")),
     session=Depends(get_actor_db),
@@ -136,13 +137,18 @@ async def list_assessments(
     class_id: UUID | None = Query(default=None),
     subject_id: UUID | None = Query(default=None),
     workflow_state: str | None = Query(default=None),
-) -> list[schemas.AssessmentResponse]:
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.AssessmentResponse]:
     """Scope-filtered (spec §7.2): 'assigned' callers see only assessments
     covered by their teacher assignments. `workflow_state` is the review
-    queue's filter (Phase 6 — reviewers list submitted/under_review)."""
+    queue's filter (Phase 6 — reviewers list submitted/under_review).
+    Newest first, keyset-paginated."""
     actor, scope = auth
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = AssessmentService(session)
-    rows = await service.list_assessments(
+    rows, total, returned, next_cursor, prev_cursor = await service.list_assessments(
         actor.school_id,
         scope=scope,
         actor=actor,
@@ -150,8 +156,17 @@ async def list_assessments(
         class_id=class_id,
         subject_id=subject_id,
         workflow_state=workflow_state,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
     )
-    return [schemas.AssessmentResponse.model_validate(r) for r in rows]
+    return Page[schemas.AssessmentResponse](
+        items=[schemas.AssessmentResponse.model_validate(r) for r in rows],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.get("/assessments/{assessment_id}/sheet", response_model=schemas.ScoreSheetResponse)

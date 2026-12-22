@@ -15,7 +15,7 @@ write an audit event — every download is audited, not just the publication.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +26,7 @@ from app.documents import schemas
 from app.documents.service import DocumentService
 from app.platform.errors import NOT_FOUND, ProblemError
 from app.platform.idempotency import idempotent_response, require_idempotency_key
+from app.platform.pagination import Page, parse_cursor_pair, validate_page_size
 from app.workflow.models import DOCUMENT_KINDS, PublishedDocument
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -84,17 +85,34 @@ async def request_transcript(
     return body_out
 
 
-@router.get("/assessment/{assessment_id}", response_model=list[schemas.DocumentListItem])
+@router.get("/assessment/{assessment_id}", response_model=Page[schemas.DocumentListItem])
 async def list_assessment_documents(
     assessment_id: UUID,
     actor: Actor = Depends(require("reports.view")),
     session: AsyncSession = Depends(get_actor_db),
-) -> list[schemas.DocumentListItem]:
-    """Published documents for one assessment, student-named, versions
-    ascending (Phase 6 reports screen). Read-only over the INSERT-only
-    table; downloads go through /{document_id}/download which audits."""
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.DocumentListItem]:
+    """Published documents for one assessment, student-named, newest first
+    (Phase 6 reports screen). Read-only over the INSERT-only table; downloads
+    go through /{document_id}/download which audits."""
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = DocumentService(session)
-    return await service.list_for_assessment(actor.school_id, assessment_id)
+    items, total, returned, next_cursor, prev_cursor = await service.list_for_assessment(
+        actor.school_id,
+        assessment_id,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
+    )
+    return Page[schemas.DocumentListItem](
+        items=items,
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.get("/{document_id}/download", response_model=schemas.DownloadResponse)

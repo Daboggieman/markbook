@@ -361,7 +361,7 @@ class TestAssessments:
         cover; before any assignment exists, that is none."""
         r = await world.client.get("/api/v1/assessments", headers=world.auth(world.teacher_token))
         assert r.status_code == 200
-        assert r.json() == []
+        assert r.json()["items"] == []
 
 
 class TestScoreEntry:
@@ -614,7 +614,7 @@ class TestTeacherScope:
         listing = await world.client.get(
             "/api/v1/assessments", headers=world.auth(world.teacher_token)
         )
-        assert [a["id"] for a in listing.json()] == [str(world.assessment_id)]
+        assert [a["id"] for a in listing.json()["items"]] == [str(world.assessment_id)]
 
 
 def _teacher_user_id(world: World) -> UUID:

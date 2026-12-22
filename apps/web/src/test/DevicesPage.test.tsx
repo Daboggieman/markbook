@@ -39,7 +39,17 @@ function mockGets(devices: DeviceItem[]) {
   mockedGet.mockImplementation((path: never) => {
     const p = path as string;
     if (p === "/api/v1/sync/devices")
-      return Promise.resolve({ data: devices, error: undefined, response: new Response() } as never);
+      return Promise.resolve({
+        data: {
+          items: devices,
+          total: devices.length,
+          page_size: 50,
+          next_cursor: null,
+          prev_cursor: null,
+        },
+        error: undefined,
+        response: new Response(),
+      } as never);
     return Promise.reject(new Error(`unexpected GET ${p}`));
   });
 }

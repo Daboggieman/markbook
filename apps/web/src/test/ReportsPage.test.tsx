@@ -38,14 +38,34 @@ const docItem = {
   published_at: "2026-11-22T00:00:00Z",
 } as DocumentItem;
 
-/** GETs: assessments list first, document list second, download third. */
+/** GETs: assessments (published) first, document list second, download third. */
 function mockGets(docs: DocumentItem[] = [docItem]) {
   mockedGet.mockImplementation((path: never) => {
     const p = path as string;
     if (p === "/api/v1/assessments")
-      return Promise.resolve({ data: [assessment], error: undefined, response: new Response() } as never);
+      return Promise.resolve({
+        data: {
+          items: [assessment],
+          total: 1,
+          page_size: 200,
+          next_cursor: null,
+          prev_cursor: null,
+        },
+        error: undefined,
+        response: new Response(),
+      } as never);
     if (p === "/api/v1/documents/assessment/{assessment_id}")
-      return Promise.resolve({ data: docs, error: undefined, response: new Response() } as never);
+      return Promise.resolve({
+        data: {
+          items: docs,
+          total: docs.length,
+          page_size: 50,
+          next_cursor: null,
+          prev_cursor: null,
+        },
+        error: undefined,
+        response: new Response(),
+      } as never);
     if (p === "/api/v1/documents/{document_id}/download")
       return Promise.resolve({
         data: { document_id: DOC, url: "https://objects.test/signed", expires_in: 300 },
@@ -129,7 +149,7 @@ describe("ReportsPage", () => {
         body: { enrolment_id: ENROLMENT },
       }),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Transcript queued");
+    expect(await screen.findByText(/Transcript queued/)).toBeTruthy();
   });
 
   it("queues report-card generation for the picked assessment", async () => {
@@ -150,6 +170,6 @@ describe("ReportsPage", () => {
         body: { assessment_id: A1 },
       }),
     );
-    expect(await screen.findByRole("status")).toHaveTextContent("Report-card generation queued");
+    expect(await screen.findByText(/Report-card generation queued/)).toBeTruthy();
   });
 });

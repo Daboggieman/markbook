@@ -6,7 +6,15 @@
  */
 import type { ReactNode } from "react";
 
-export function Panel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+export function Panel({
+  title,
+  children,
+  actions,
+}: {
+  title: string;
+  children: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <section className="panel">
       <div className="panel-head">
@@ -18,7 +26,13 @@ export function Panel({ title, children, actions }: { title: string; children: R
   );
 }
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+export function Field({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
   return (
     <label className="field">
       <span>{label}</span>
@@ -44,7 +58,13 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 }
 
 /** Plain table with fixed column alignment; rows come from the caller. */
-export function DataTable({ headers, children }: { headers: string[]; children: ReactNode }) {
+export function DataTable({
+  headers,
+  children,
+}: {
+  headers: string[];
+  children: ReactNode;
+}) {
   return (
     <table className="data-table">
       <thead>
@@ -62,4 +82,52 @@ export function DataTable({ headers, children }: { headers: string[]; children: 
 /** Renders nothing when there are none — used under every list. */
 export function Empty({ label = "Nothing yet." }: { label?: string }) {
   return <p className="empty">{label}</p>;
+}
+
+/** Standard pager under a paginated list: rows-per-page, a range, Previous/Next. */
+export function Pager({
+  canPrev,
+  canNext,
+  onPrev,
+  onNext,
+  range,
+  pageSize,
+  onPageSize,
+}: {
+  canPrev: boolean;
+  canNext: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  range: string;
+  pageSize: number;
+  onPageSize: (n: number) => void;
+}) {
+  const sizes = [10, 25, 50, 100];
+  return (
+    <div className="pager" aria-label="Pagination">
+      <label className="pager-size">
+        <span>Rows</span>
+        <select
+          aria-label="Rows per page"
+          value={pageSize}
+          onChange={(e) => onPageSize(Number(e.target.value))}
+        >
+          {sizes.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </label>
+      <span className="pager-range" role="status">
+        {range}
+      </span>
+      <button type="button" disabled={!canPrev} onClick={onPrev}>
+        ← Previous
+      </button>
+      <button type="button" disabled={!canNext} onClick={onNext}>
+        Next →
+      </button>
+    </div>
+  );
 }

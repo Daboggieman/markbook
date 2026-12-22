@@ -12,6 +12,7 @@ show names, and academic owns enrolments, so the join lives here rather than
 duplicating a roster service method.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -26,6 +27,7 @@ from app.assessment.models import (
     ScoreChange,
 )
 from app.people.models import Student
+from app.platform.pagination import Cursor, page_window
 
 
 class AssessmentRepository:
@@ -173,13 +175,18 @@ class AssessmentRepository:
         subject_id: UUID | None = None,
         workflow_state: str | None = None,
         teacher_user_id: UUID | None = None,
-    ) -> list[Assessment]:
-        """Assessments for the school, newest first.
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Assessment], int, int, str | None, str | None]:
+        """Assessments for the school, newest first, keyset-paginated.
 
-        `teacher_user_id` narrows to the `assigned` scope (spec §7.2): the
-        assessment's (term→session, class, section, subject) must be covered by
-        one of the teacher's assignments — a NULL assignment section/subject
-        means "any section/subject", mirroring people.repository's filter.
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor). `teacher_user_id` narrows to the `assigned` scope
+        (spec §7.2): the assessment's (term→session, class, section, subject)
+        must be covered by one of the teacher's assignments — a NULL
+        assignment section/subject means "any section/subject", mirroring
+        people.repository's filter.
         """
         stmt = select(Assessment).where(Assessment.school_id == school_id)
         if term_id is not None:
@@ -207,8 +214,18 @@ class AssessmentRepository:
                 .exists()
             )
         stmt = stmt.order_by(Assessment.created_at.desc(), Assessment.id)
-        result = await self._s.execute(stmt)
-        return list(result.scalars().all())
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=Assessment.created_at,
+            pk_col=Assessment.id,
+            sort_value_of=lambda a: a.created_at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+            descending=True,
+        )
 
     # ---- scores & ledger ---------------------------------------------------------
 

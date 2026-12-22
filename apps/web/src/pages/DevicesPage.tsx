@@ -12,16 +12,28 @@ import { useState, type FormEvent } from "react";
 
 import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
-import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
-import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+import {
+  DataTable,
+  Empty,
+  ErrorBanner,
+  Field,
+  Loading,
+  Panel,
+  Pager,
+} from "../components/ui";
+import { usePagedQuery } from "../hooks/usePagedQuery";
+import { unwrap } from "../hooks/useApiQuery";
 
 type DeviceItem = components["schemas"]["DeviceListItem"];
 
 export function DevicesPage() {
-  const devicesQ = useApiQuery(
-    () => unwrap(api.GET("/api/v1/sync/devices", {})),
-    [],
-  );
+  const devicesQ = usePagedQuery((pageSize, cursor, before) => {
+    const query = {
+      ...(before ? { before } : cursor ? { cursor } : {}),
+      page_size: pageSize,
+    };
+    return unwrap(api.GET("/api/v1/sync/devices", { params: { query } }));
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -30,7 +42,7 @@ export function DevicesPage() {
   if (devicesQ.loading) return <Loading label="Loading devices…" />;
   if (devicesQ.error) return <ErrorBanner message={devicesQ.error} />;
 
-  const devices = devicesQ.data ?? [];
+  const devices = devicesQ.page.items;
 
   async function register(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -66,12 +78,14 @@ export function DevicesPage() {
     setBusy(true);
     setError(null);
     try {
-      await unwrap(api.POST("/api/v1/sync/devices/{device_id}/revoke", {
-        params: {
-          header: { "Idempotency-Key": newIdempotencyKey() },
-          path: { device_id: deviceId },
-        },
-      }));
+      await unwrap(
+        api.POST("/api/v1/sync/devices/{device_id}/revoke", {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { device_id: deviceId },
+          },
+        }),
+      );
       devicesQ.reload();
     } catch (err) {
       setError(problemMessage(err));
@@ -94,7 +108,11 @@ export function DevicesPage() {
             <input name="label" placeholder="Staff laptop" maxLength={100} />
           </Field>
           <Field label="Platform">
-            <input name="platform" placeholder="windows / mac / linux" maxLength={50} />
+            <input
+              name="platform"
+              placeholder="windows / mac / linux"
+              maxLength={50}
+            />
           </Field>
           <button type="submit" disabled={busy}>
             Register
@@ -104,7 +122,8 @@ export function DevicesPage() {
           <div role="status" className="device-key">
             <p>
               <strong>
-                Device {notice ?? "registered"} — copy the key now; it is never shown again:
+                Device {notice ?? "registered"} — copy the key now; it is never
+                shown again:
               </strong>
             </p>
             <code>{freshKey}</code>
@@ -115,41 +134,64 @@ export function DevicesPage() {
 
       {error && <ErrorBanner message={error} />}
 
-      <Panel title={`${devices.length} devices`}>
+      <Panel title={`${devicesQ.page.total} devices`}>
         {devices.length === 0 ? (
           <Empty label="No devices registered yet." />
         ) : (
-          <DataTable headers={["Label", "Platform", "Registered", "Last seen", "Status", ""]}>
-            {devices.map((d: DeviceItem) => (
-              <tr key={d.id}>
-                <td>{d.label ?? "—"}</td>
-                <td>{d.platform ?? "—"}</td>
-                <td>{new Date(d.registered_at).toLocaleDateString()}</td>
-                <td>
-                  {d.last_seen_at ? new Date(d.last_seen_at).toLocaleString() : "never"}
-                </td>
-                <td>
-                  {d.revoked_at ? (
-                    <span className="state-badge state-locked">revoked</span>
-                  ) : (
-                    <span className="state-badge state-draft">active</span>
-                  )}
-                </td>
-                <td>
-                  {!d.revoked_at && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void revoke(d.id)}
-                      aria-label={`Revoke ${d.label ?? d.id}`}
-                    >
-                      Revoke
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </DataTable>
+          <>
+            <DataTable
+              headers={[
+                "Label",
+                "Platform",
+                "Registered",
+                "Last seen",
+                "Status",
+                "",
+              ]}
+            >
+              {devices.map((d: DeviceItem) => (
+                <tr key={d.id}>
+                  <td>{d.label ?? "—"}</td>
+                  <td>{d.platform ?? "—"}</td>
+                  <td>{new Date(d.registered_at).toLocaleDateString()}</td>
+                  <td>
+                    {d.last_seen_at
+                      ? new Date(d.last_seen_at).toLocaleString()
+                      : "never"}
+                  </td>
+                  <td>
+                    {d.revoked_at ? (
+                      <span className="state-badge state-locked">revoked</span>
+                    ) : (
+                      <span className="state-badge state-draft">active</span>
+                    )}
+                  </td>
+                  <td>
+                    {!d.revoked_at && (
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={busy}
+                        onClick={() => void revoke(d.id)}
+                        aria-label={`Revoke ${d.label ?? d.id}`}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+            <Pager
+              canPrev={devicesQ.canPrev}
+              canNext={devicesQ.canNext}
+              onPrev={devicesQ.prev}
+              onNext={devicesQ.next}
+              range={devicesQ.rangeText}
+              pageSize={devicesQ.pageSize}
+              onPageSize={devicesQ.setPageSize}
+            />
+          </>
         )}
       </Panel>
     </section>

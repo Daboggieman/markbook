@@ -996,8 +996,8 @@ class TestDocuments:
         self, world, monkeypatch
     ) -> None:
         """The Phase 6 reports screen's read: GET /documents/assessment/{id}
-        returns student-named rows (versions ascending) whose ids round-trip
-        into the audited download endpoint."""
+        returns student-named rows (publication order, paginated) whose ids
+        round-trip into the audited download endpoint."""
         w = world
         jobs = await _drive_to(w, "published")
         await _run_doc_worker(monkeypatch, w, jobs["report_cards"])
@@ -1007,7 +1007,7 @@ class TestDocuments:
             headers=w.auth(w.token("registrar")),
         )
         assert r.status_code == 200, r.text
-        rows = r.json()
+        rows = r.json()["items"]
         assert len(rows) == 3
         names = {row["student_name"] for row in rows}
         assert names == {"Ada Test", "Bayo Test", "Chidi Test"}

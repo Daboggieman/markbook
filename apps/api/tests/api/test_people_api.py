@@ -268,7 +268,8 @@ class TestStudentCrud:
         # name-ordered by last_name: Bello, Okafor, Yusuf (seeded).
         roster = await world.client.get("/api/v1/students", headers=world.auth(world.admin_token))
         assert roster.status_code == 200
-        names = [(s["last_name"], s["first_name"]) for s in roster.json()]
+        items = roster.json()["items"]
+        names = [(s["last_name"], s["first_name"]) for s in items]
         assert names[0][0] == "Bello"
 
         by_class = await world.client.get(
@@ -276,17 +277,28 @@ class TestStudentCrud:
             params={"session_id": str(world.session_id), "class_id": str(world.class_id)},
             headers=world.auth(world.admin_token),
         )
-        assert [s["last_name"] for s in by_class.json()] == ["Bello", "Okafor"]
+        assert [s["last_name"] for s in by_class.json()["items"]] == ["Bello", "Okafor"]
 
         by_status = await world.client.get(
             "/api/v1/students", params={"status": "archived"}, headers=world.auth(world.admin_token)
         )
-        assert by_status.json() == []
+        assert by_status.json()["items"] == []
 
         search = await world.client.get(
             "/api/v1/students", params={"q": "oka"}, headers=world.auth(world.admin_token)
         )
-        assert [s["last_name"] for s in search.json()] == ["Okafor"]
+        assert [s["last_name"] for s in search.json()["items"]] == ["Okafor"]
+
+        # Searching by CLASS name matches students whose live enrolment is in
+        # that class (the owner's "search by class" requirement).
+        by_class_name = await world.client.get(
+            "/api/v1/students", params={"q": "jss"}, headers=world.auth(world.admin_token)
+        )
+        assert {s["last_name"] for s in by_class_name.json()["items"]} == {"Bello", "Okafor"}
+        by_reg = await world.client.get(
+            "/api/v1/students", params={"q": "ADM-2"}, headers=world.auth(world.admin_token)
+        )
+        assert [s["last_name"] for s in by_reg.json()["items"]] == ["Bello"]
 
     async def test_update_requires_matching_version(self, world) -> None:
         sid = str(world.student_ids[0])
@@ -322,7 +334,7 @@ class TestStudentCrud:
         arch = await world.client.get(
             "/api/v1/students", params={"status": "archived"}, headers=world.auth(world.admin_token)
         )
-        assert [s["id"] for s in arch.json()] == [sid]
+        assert [s["id"] for s in arch.json()["items"]] == [sid]
 
 
 class TestGuardians:
@@ -410,7 +422,7 @@ class TestScope:
             headers=world.auth(world.teacher_token),
         )
         assert roster.status_code == 200
-        assert [s["last_name"] for s in roster.json()] == ["Bello", "Okafor"]
+        assert [s["last_name"] for s in roster.json()["items"]] == ["Bello", "Okafor"]
 
     async def test_assigned_scope_without_session_is_a_client_error(self, world) -> None:
         """The router documents session_id as required for assigned-scope

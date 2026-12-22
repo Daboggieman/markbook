@@ -15,12 +15,13 @@ serialising window-query races.
 import base64
 import binascii
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, TypeVar
 
 from pydantic import BaseModel
-from sqlalchemy import Select, and_, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.errors import VALIDATION_ERROR, ProblemError
 
@@ -35,7 +36,7 @@ class Cursor:
     id: str
 
 
-class Page(BaseModel, Generic[T]):
+class Page[T](BaseModel):
     """Standard page envelope for list endpoints.
 
     `total` is the filtered (pre-cursor) row count — the UI's "of N" and its
@@ -115,11 +116,13 @@ def keyset_where(
         raise ProblemError(VALIDATION_ERROR, "Invalid pagination cursor") from exc
     sort_value = sort_value_cast(cursor.sort_value)
     if descending:
-        # walking a DESC list: "next" is strictly smaller; "previous" larger.
+        # walking a DESC list: "next" is strictly smaller; "previous" larger,
+        # and the PK tie-break runs the same direction as the sort.
         after_or_before = (sort_col < sort_value, sort_col > sort_value)[backward]
+        pk_after = (pk_col < pk_value, pk_col > pk_value)[backward]
     else:
         after_or_before = (sort_col > sort_value, sort_col < sort_value)[backward]
-    pk_after = (pk_col > pk_value, pk_col < pk_value)[backward]
+        pk_after = (pk_col > pk_value, pk_col < pk_value)[backward]
     return [or_(after_or_before, and_(sort_col == sort_value, pk_after))]
 
 
@@ -130,17 +133,19 @@ def keyset_order(sort_col: Any, pk_col: Any, *, backward: bool, descending: bool
     reverses a backward fetch so the returned page reads in its natural order
     (the list's own sort, which is DESC when `descending`).
     """
-    if descending:
-        fwd = [sort_col.desc(), pk_col.desc()]
-    else:
-        fwd = [sort_col.asc(), pk_col.asc()]
     if backward:
-        return [col.asc() if it_is_desc else col.desc() for col, it_is_desc in zip(fwd, (descending, descending))]
-    return fwd
+        # Reverse traversal: fetch in the opposite direction so reversing the
+        # page in page_window lands it in the list's natural order.
+        if descending:
+            return [sort_col.asc(), pk_col.asc()]
+        return [sort_col.desc(), pk_col.desc()]
+    if descending:
+        return [sort_col.desc(), pk_col.desc()]
+    return [sort_col.asc(), pk_col.asc()]
 
 
 async def page_window(
-    session: Session,
+    session: AsyncSession,
     stmt: Select,
     *,
     sort_col: Any,
@@ -150,13 +155,15 @@ async def page_window(
     cursor: Cursor | None = None,
     backward: bool = False,
     sort_value_cast: Callable[[str], Any] = str,
+    descending: bool = False,
 ) -> tuple[list[Any], int, int, str | None, str | None]:
     """Fetch one page: (rows, total, page_size, next_cursor, prev_cursor).
 
     `stmt` is the ALREADY-filtered select (filters, tenant, search) with no
     paging clauses. `sort_col` is the ordering expression, `pk_col` the
     tie-break PK, and `sort_value_of(row)` re-derives the encoded sort value
-    for a returned row (must match `sort_col` on the data).
+    for a returned row (must match `sort_col` on the data). `descending`
+    marks a DESC-sorted list (sort by newest first, for example).
     """
     total_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
     total = (await session.execute(total_stmt)).scalar_one()
@@ -164,12 +171,17 @@ async def page_window(
     page_stmt = stmt
     page_stmt = page_stmt.where(
         *keyset_where(
-            sort_col, pk_col, cursor, backward=backward, sort_value_cast=sort_value_cast
+            sort_col,
+            pk_col,
+            cursor,
+            backward=backward,
+            sort_value_cast=sort_value_cast,
+            descending=descending,
         )
     )
-    page_stmt = page_stmt.order_by(*keyset_order(sort_col, pk_col, backward=backward)).limit(
-        page_size + 1
-    )
+    page_stmt = page_stmt.order_by(
+        *keyset_order(sort_col, pk_col, backward=backward, descending=descending)
+    ).limit(page_size + 1)
     rows = list((await session.execute(page_stmt)).scalars().all())
 
     has_more = len(rows) > page_size

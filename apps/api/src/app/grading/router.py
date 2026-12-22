@@ -20,7 +20,7 @@ read permission):
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.dependency import get_actor_db, require
@@ -28,6 +28,7 @@ from app.access.service import Actor
 from app.grading import schemas
 from app.grading.service import GradingService
 from app.platform.idempotency import idempotent_response, require_idempotency_key
+from app.platform.pagination import Page, parse_cursor_pair, validate_page_size
 
 router = APIRouter(tags=["grading"])
 
@@ -129,18 +130,34 @@ async def process_results(
 
 @router.get(
     "/assessments/{assessment_id}/processing-runs",
-    response_model=list[schemas.RunResponse],
+    response_model=Page[schemas.RunResponse],
 )
 async def list_processing_runs(
     assessment_id: UUID,
     actor: Actor = Depends(require("scores.view")),
     session: AsyncSession = Depends(get_actor_db),
-) -> list[schemas.RunResponse]:
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.RunResponse]:
     """Run history for the assessment, newest first; older runs are retained
-    (spec Â§9.4)."""
+    (spec §9.4). Keyset-paginated."""
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = GradingService(session)
-    rows = await service.list_runs(actor.school_id, assessment_id)
-    return [schemas.RunResponse.model_validate(r) for r in rows]
+    rows, total, returned, next_cursor, prev_cursor = await service.list_runs(
+        actor.school_id,
+        assessment_id,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
+    )
+    return Page[schemas.RunResponse](
+        items=[schemas.RunResponse.model_validate(r) for r in rows],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.get("/assessments/{assessment_id}/results", response_model=schemas.ResultsResponse)

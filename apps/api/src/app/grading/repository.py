@@ -14,6 +14,7 @@ path the score sheet uses (a service-interface edge, like academic.service →
 people.service) — one definition of "what is on the sheet", two consumers.
 """
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.academic.models import Enrolment, SubjectEnrolment
 from app.grading.models import GradingScheme, ProcessedResult, ResultProcessingRun
 from app.people.models import Student
+from app.platform.pagination import Cursor, page_window
 
 
 class GradingRepository:
@@ -83,9 +85,18 @@ class GradingRepository:
         )
         return result.scalar_one_or_none()
 
-    async def list_runs(self, school_id: UUID, assessment_id: UUID) -> list[ResultProcessingRun]:
-        """Run history for an assessment, newest first (spec §9.4)."""
-        result = await self._s.execute(
+    async def list_runs(
+        self,
+        school_id: UUID,
+        assessment_id: UUID,
+        *,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[ResultProcessingRun], int, int, str | None, str | None]:
+        """Run history for an assessment, newest first (spec §9.4),
+        keyset-paginated. Returns (page_rows, total, returned, next, prev)."""
+        stmt = (
             select(ResultProcessingRun)
             .where(
                 ResultProcessingRun.school_id == school_id,
@@ -93,7 +104,18 @@ class GradingRepository:
             )
             .order_by(ResultProcessingRun.created_at.desc(), ResultProcessingRun.id)
         )
-        return list(result.scalars().all())
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=ResultProcessingRun.created_at,
+            pk_col=ResultProcessingRun.id,
+            sort_value_of=lambda r: r.created_at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+            descending=True,
+        )
 
     async def latest_succeeded_run(
         self, school_id: UUID, assessment_id: UUID

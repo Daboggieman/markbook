@@ -167,7 +167,7 @@ class TestUsersSurface:
 
         listed = await world.client.get("/api/v1/auth/users", headers=world.auth(world.admin_token))
         assert listed.status_code == 200
-        emails = [u["email"] for u in listed.json()]
+        emails = [u["email"] for u in listed.json()["items"]]
         assert emails == ["admin@id.local", "sa@id.local", "teacher@id.local"]
 
     async def test_create_user_and_duplicate_email_conflict(self, world) -> None:

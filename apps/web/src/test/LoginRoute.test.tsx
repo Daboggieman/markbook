@@ -50,7 +50,7 @@ describe("login route guard", () => {
     renderLoginWith(authWith(profile));
     expect(screen.queryByRole("heading", { name: "Markbook" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
-    expect(screen.getByText("Signed in as", { exact: false })).toBeTruthy();
+    expect(screen.getByText(/0 effective permissions/)).toBeTruthy();
   });
 
   it("shows the login form when signed out", () => {

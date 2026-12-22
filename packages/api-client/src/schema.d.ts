@@ -203,7 +203,9 @@ export interface paths {
         };
         /**
          * List Users
-         * @description List users scoped to the actor's school (RLS enforced).
+         * @description List staff scoped to the actor's school (RLS enforced), searchable by
+         *     name / email / username / staff number and filterable by class
+         *     (a teaching assignment to that class). Paginated (spec §2.3).
          */
         get: operations["list_users_api_v1_auth_users_get"];
         put?: never;
@@ -359,8 +361,9 @@ export interface paths {
         };
         /**
          * List Students
-         * @description Roster, name-ordered. 'assigned'-scope callers see only their own
-         *     classes (teacher assignments, spec §7.2); requires session_id then.
+         * @description Roster, name-ordered, paginated. 'assigned'-scope callers see only
+         *     their own classes (teacher assignments, spec §7.2); requires session_id
+         *     then. `q` matches name or admission/registration number.
          */
         get: operations["list_students_api_v1_students_get"];
         put?: never;
@@ -739,6 +742,7 @@ export interface paths {
          * @description Scope-filtered (spec §7.2): 'assigned' callers see only assessments
          *     covered by their teacher assignments. `workflow_state` is the review
          *     queue's filter (Phase 6 — reviewers list submitted/under_review).
+         *     Newest first, keyset-paginated.
          */
         get: operations["list_assessments_api_v1_assessments_get"];
         put?: never;
@@ -965,7 +969,7 @@ export interface paths {
         /**
          * List Processing Runs
          * @description Run history for the assessment, newest first; older runs are retained
-         *     (spec Â§9.4).
+         *     (spec §9.4). Keyset-paginated.
          */
         get: operations["list_processing_runs_api_v1_assessments__assessment_id__processing_runs_get"];
         put?: never;
@@ -1200,9 +1204,9 @@ export interface paths {
         };
         /**
          * List Assessment Documents
-         * @description Published documents for one assessment, student-named, versions
-         *     ascending (Phase 6 reports screen). Read-only over the INSERT-only
-         *     table; downloads go through /{document_id}/download which audits.
+         * @description Published documents for one assessment, student-named, newest first
+         *     (Phase 6 reports screen). Read-only over the INSERT-only table; downloads
+         *     go through /{document_id}/download which audits.
          */
         get: operations["list_assessment_documents_api_v1_documents_assessment__assessment_id__get"];
         put?: never;
@@ -1268,7 +1272,7 @@ export interface paths {
         };
         /**
          * List Devices
-         * @description The current user's registered devices (own only).
+         * @description The current user's registered devices (own only), oldest first.
          */
         get: operations["list_devices_api_v1_sync_devices_get"];
         put?: never;
@@ -2091,6 +2095,84 @@ export interface components {
         MfaVerifyRequest: {
             /** Totp Code */
             totp_code: string;
+        };
+        /** Page[AssessmentResponse] */
+        Page_AssessmentResponse_: {
+            /** Items */
+            items: components["schemas"]["AssessmentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[DeviceListItem] */
+        Page_DeviceListItem_: {
+            /** Items */
+            items: components["schemas"]["DeviceListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[DocumentListItem] */
+        Page_DocumentListItem_: {
+            /** Items */
+            items: components["schemas"]["DocumentListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[RunResponse] */
+        Page_RunResponse_: {
+            /** Items */
+            items: components["schemas"]["RunResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[StudentResponse] */
+        Page_StudentResponse_: {
+            /** Items */
+            items: components["schemas"]["StudentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[UserListItem] */
+        Page_UserListItem_: {
+            /** Items */
+            items: components["schemas"]["UserListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
         };
         /** PermissionResponse */
         PermissionResponse: {
@@ -3106,6 +3188,10 @@ export interface components {
             username: string;
             /** Password */
             password: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /**
              * Role Ids
              * @default []
@@ -3128,6 +3214,10 @@ export interface components {
             email: string;
             /** Username */
             username: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /** Is Super Admin */
             is_super_admin: boolean;
             /** Status */
@@ -3185,6 +3275,10 @@ export interface components {
             email: string;
             /** Username */
             username: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /** Is Super Admin */
             is_super_admin: boolean;
             /** Status */
@@ -3483,7 +3577,13 @@ export interface operations {
     };
     list_users_api_v1_auth_users_get: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string | null;
+                class_id?: string | null;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3496,7 +3596,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserListItem"][];
+                    "application/json": components["schemas"]["Page_UserListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3794,7 +3903,9 @@ export interface operations {
                 class_id?: string | null;
                 status?: string | null;
                 q?: string | null;
-                limit?: number;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -3808,7 +3919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudentResponse"][];
+                    "application/json": components["schemas"]["Page_StudentResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -4792,6 +4903,9 @@ export interface operations {
                 class_id?: string | null;
                 subject_id?: string | null;
                 workflow_state?: string | null;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -4805,7 +4919,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssessmentResponse"][];
+                    "application/json": components["schemas"]["Page_AssessmentResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -5181,7 +5295,11 @@ export interface operations {
     };
     list_processing_runs_api_v1_assessments__assessment_id__processing_runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path: {
                 assessment_id: string;
@@ -5196,7 +5314,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunResponse"][];
+                    "application/json": components["schemas"]["Page_RunResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -5576,7 +5694,11 @@ export interface operations {
     };
     list_assessment_documents_api_v1_documents_assessment__assessment_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path: {
                 assessment_id: string;
@@ -5591,7 +5713,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentListItem"][];
+                    "application/json": components["schemas"]["Page_DocumentListItem_"];
                 };
             };
             /** @description Validation Error */
@@ -5673,7 +5795,11 @@ export interface operations {
     };
     list_devices_api_v1_sync_devices_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5686,7 +5812,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceListItem"][];
+                    "application/json": components["schemas"]["Page_DeviceListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

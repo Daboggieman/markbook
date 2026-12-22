@@ -12,7 +12,16 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
-import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
+import {
+  DataTable,
+  Empty,
+  ErrorBanner,
+  Field,
+  Loading,
+  Panel,
+  Pager,
+} from "../components/ui";
+import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
 
 type Student = components["schemas"]["StudentResponse"];
@@ -93,8 +102,17 @@ const draftFrom = (f: FormData): StudentDraft => ({
  * Create panel with the duplicate gate: submit runs check-duplicates first;
  * candidates are shown with an explicit "create anyway" confirmation.
  */
-function CreateStudentPanel({ canCreate, onCreated }: { canCreate: boolean; onCreated: () => void }) {
-  const [candidates, setCandidates] = useState<{ draft: StudentDraft; hits: Candidate[] } | null>(null);
+function CreateStudentPanel({
+  canCreate,
+  onCreated,
+}: {
+  canCreate: boolean;
+  onCreated: () => void;
+}) {
+  const [candidates, setCandidates] = useState<{
+    draft: StudentDraft;
+    hits: Candidate[];
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -189,7 +207,11 @@ function CreateStudentPanel({ canCreate, onCreated }: { canCreate: boolean; onCr
               </tr>
             ))}
           </DataTable>
-          <button type="button" disabled={busy} onClick={() => create(candidates.draft, true)}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => create(candidates.draft, true)}
+          >
             Create anyway (allow duplicate)
           </button>{" "}
           <button
@@ -206,15 +228,31 @@ function CreateStudentPanel({ canCreate, onCreated }: { canCreate: boolean; onCr
   );
 }
 
-function EnrolForm({ studentId, onDone }: { studentId: string; onDone: () => void }) {
-  const sessionsQ = useApiQuery(() => unwrap(api.GET("/api/v1/academic-sessions", {})), []);
-  const classesQ = useApiQuery(() => unwrap(api.GET("/api/v1/classes", {})), []);
+function EnrolForm({
+  studentId,
+  onDone,
+}: {
+  studentId: string;
+  onDone: () => void;
+}) {
+  const sessionsQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/academic-sessions", {})),
+    [],
+  );
+  const classesQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/classes", {})),
+    [],
+  );
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
   const sectionsQ = useApiQuery(
     () =>
       classId
-        ? unwrap(api.GET("/api/v1/sections", { params: { query: { class_id: classId } } }))
+        ? unwrap(
+            api.GET("/api/v1/sections", {
+              params: { query: { class_id: classId } },
+            }),
+          )
         : Promise.resolve([] as Section[]),
     [classId],
   );
@@ -250,7 +288,12 @@ function EnrolForm({ studentId, onDone }: { studentId: string; onDone: () => voi
       }}
     >
       <Field label="Session">
-        <select name="session_id" required value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+        <select
+          name="session_id"
+          required
+          value={sessionId}
+          onChange={(e) => setSessionId(e.target.value)}
+        >
           <option value="">—</option>
           {(sessionsQ.data ?? []).map((s: Session) => (
             <option key={s.id} value={s.id}>
@@ -260,7 +303,12 @@ function EnrolForm({ studentId, onDone }: { studentId: string; onDone: () => voi
         </select>
       </Field>
       <Field label="Class">
-        <select name="class_id" required value={classId} onChange={(e) => setClassId(e.target.value)}>
+        <select
+          name="class_id"
+          required
+          value={classId}
+          onChange={(e) => setClassId(e.target.value)}
+        >
           <option value="">—</option>
           {(classesQ.data ?? []).map((c: Class) => (
             <option key={c.id} value={c.id}>
@@ -287,9 +335,20 @@ function EnrolForm({ studentId, onDone }: { studentId: string; onDone: () => voi
   );
 }
 
-function GuardiansPanel({ studentId, canCreate }: { studentId: string; canCreate: boolean }) {
+function GuardiansPanel({
+  studentId,
+  canCreate,
+}: {
+  studentId: string;
+  canCreate: boolean;
+}) {
   const q = useApiQuery(
-    () => unwrap(api.GET("/api/v1/students/{student_id}/guardians", { params: { path: { student_id: studentId } } })),
+    () =>
+      unwrap(
+        api.GET("/api/v1/students/{student_id}/guardians", {
+          params: { path: { student_id: studentId } },
+        }),
+      ),
     [studentId],
   );
   return (
@@ -358,16 +417,34 @@ function StudentsPageInner() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [sessionId, setSessionId] = useState("");
+  const [classId, setClassId] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
-  const sessionsQ = useApiQuery(() => unwrap(api.GET("/api/v1/academic-sessions", {})), []);
-  const listQ = useApiQuery(() => {
-    const query: Record<string, string> = {};
-    if (q) query.q = q;
-    if (status) query.status = status;
-    if (sessionId) query.session_id = sessionId;
-    return unwrap(api.GET("/api/v1/students", { params: { query } }));
-  }, [q, status, sessionId]);
+  const sessionsQ = useApiQuery(
+    () => unwrap(api.GET("/api/v1/academic-sessions", {})),
+    [],
+  );
+  const classesQ = useApiQuery(
+    () =>
+      sessionId
+        ? unwrap(api.GET("/api/v1/classes", {}))
+        : Promise.resolve([] as Class[]),
+    [sessionId],
+  );
+  const listQ = usePagedQuery(
+    (pageSize, cursor, before) => {
+      const query = {
+        ...(q ? { q } : {}),
+        ...(status ? { status } : {}),
+        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(classId ? { class_id: classId } : {}),
+        ...(before ? { before } : cursor ? { cursor } : {}),
+        page_size: pageSize,
+      };
+      return unwrap(api.GET("/api/v1/students", { params: { query } }));
+    },
+    [q, status, sessionId, classId],
+  );
   return (
     <section>
       <h2>Students</h2>
@@ -375,7 +452,11 @@ function StudentsPageInner() {
       <Panel title="All students">
         <div className="inline-form">
           <Field label="Search">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="name…" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="name, class or ID…"
+            />
           </Field>
           <Field label="Status">
             <select value={status} onChange={(e) => setStatus(e.target.value)}>
@@ -385,7 +466,13 @@ function StudentsPageInner() {
             </select>
           </Field>
           <Field label="Session">
-            <select value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+            <select
+              value={sessionId}
+              onChange={(e) => {
+                setSessionId(e.target.value);
+                setClassId("");
+              }}
+            >
               <option value="">all</option>
               {(sessionsQ.data ?? []).map((s: Session) => (
                 <option key={s.id} value={s.id}>
@@ -394,63 +481,108 @@ function StudentsPageInner() {
               ))}
             </select>
           </Field>
+          <Field label="Class">
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+              disabled={!sessionId}
+            >
+              <option value="">all</option>
+              {(classesQ.data ?? []).map((c: Class) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
         {listQ.loading && <Loading />}
         {listQ.error && <ErrorBanner message={listQ.error} />}
-        {listQ.data && listQ.data.length === 0 && <Empty label="No students match." />}
-        {listQ.data && listQ.data.length > 0 && (
-          <DataTable headers={["Name", "Admission no.", "Sex", "DOB", "Status", ""]}>
-            {listQ.data.map((s: Student) => (
-              <tr key={s.id}>
-                <td>
-                  {s.first_name} {s.middle_name ?? ""} {s.last_name}
-                </td>
-                <td>{s.admission_no ?? "—"}</td>
-                <td>{s.sex === "m" ? "Male" : s.sex === "f" ? "Female" : (s.sex ?? "—")}</td>
-                <td>{s.dob ?? "—"}</td>
-                <td>{s.status}</td>
-                <td>
-                  {s.status === "active" && (
-                    <>
-                      <button type="button" onClick={() => setOpen(open === s.id ? null : s.id)}>
-                        Enrol / guardians
-                      </button>{" "}
-                      {canArchive && (
+        {listQ.page.items.length === 0 && !listQ.loading && (
+          <Empty label="No students match." />
+        )}
+        {listQ.page.items.length > 0 && (
+          <>
+            <DataTable
+              headers={["Name", "Admission no.", "Sex", "DOB", "Status", ""]}
+            >
+              {listQ.page.items.map((s: Student) => (
+                <tr key={s.id}>
+                  <td>
+                    {s.first_name} {s.middle_name ?? ""} {s.last_name}
+                  </td>
+                  <td>{s.admission_no ?? "—"}</td>
+                  <td>
+                    {s.sex === "m"
+                      ? "Male"
+                      : s.sex === "f"
+                        ? "Female"
+                        : (s.sex ?? "—")}
+                  </td>
+                  <td>{s.dob ?? "—"}</td>
+                  <td>{s.status}</td>
+                  <td>
+                    {s.status === "active" && (
+                      <>
                         <button
                           type="button"
-                          onClick={async () => {
-                            setRowError(null);
-                            try {
-                              await unwrap(
-                                api.POST("/api/v1/students/{student_id}/archive", {
-                                  params: {
-                                    header: { "Idempotency-Key": newIdempotencyKey() },
-                                    path: { student_id: s.id },
-                                  },
-                                  body: { version: s.version },
-                                }),
-                              );
-                              listQ.reload();
-                            } catch (err) {
-                              setRowError(problemMessage(err));
-                            }
-                          }}
+                          onClick={() => setOpen(open === s.id ? null : s.id)}
                         >
-                          Archive
-                        </button>
-                      )}
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </DataTable>
+                          Enrol / guardians
+                        </button>{" "}
+                        {canArchive && (
+                          <button
+                            type="button"
+                            className="btn-danger"
+                            onClick={async () => {
+                              setRowError(null);
+                              try {
+                                await unwrap(
+                                  api.POST(
+                                    "/api/v1/students/{student_id}/archive",
+                                    {
+                                      params: {
+                                        header: {
+                                          "Idempotency-Key":
+                                            newIdempotencyKey(),
+                                        },
+                                        path: { student_id: s.id },
+                                      },
+                                      body: { version: s.version },
+                                    },
+                                  ),
+                                );
+                                listQ.reload();
+                              } catch (err) {
+                                setRowError(problemMessage(err));
+                              }
+                            }}
+                          >
+                            Archive
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+            <Pager
+              canPrev={listQ.canPrev}
+              canNext={listQ.canNext}
+              onPrev={listQ.prev}
+              onNext={listQ.next}
+              range={listQ.rangeText}
+              pageSize={listQ.pageSize}
+              onPageSize={listQ.setPageSize}
+            />
+          </>
         )}
         {rowError && <ErrorBanner message={rowError} />}
-        {open && listQ.data && (
+        {open && listQ.page.items.length > 0 && (
           <div className="student-detail">
             {(() => {
-              const s = listQ.data.find((x: Student) => x.id === open);
+              const s = listQ.page.items.find((x: Student) => x.id === open);
               if (!s || s.status !== "active") return null;
               return (
                 <>

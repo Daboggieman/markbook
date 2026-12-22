@@ -40,6 +40,7 @@ from app.platform.errors import (
     SESSION_EXPIRED,
     ProblemError,
 )
+from app.platform.pagination import Cursor
 
 # Argon2id password hashing (spec §7.1); parameters come from config.
 # Declared AFTER the PasswordContext class: a module-level forward reference
@@ -473,8 +474,22 @@ class IdentityService:
         await self._repo.touch_device(device)
         return device
 
-    async def list_devices(self, *, user_id: uuid.UUID, school_id: uuid.UUID) -> list[Device]:
-        return await self._repo.list_devices(user_id=user_id, school_id=school_id)
+    async def list_devices(
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Device], int, int, str | None, str | None]:
+        return await self._repo.list_devices(
+            user_id=user_id,
+            school_id=school_id,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
 
     async def revoke_device(
         self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID

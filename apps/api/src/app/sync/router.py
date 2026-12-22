@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from app.access.dependency import authenticated, get_actor_db
 from app.access.service import Actor
 from app.platform.idempotency import require_idempotency_key
+from app.platform.pagination import Page
 from app.sync import schemas
 from app.sync.service import SyncService
 
@@ -37,18 +38,35 @@ async def register_device(
     return response
 
 
-@router.get("/devices", response_model=list[schemas.DeviceListItem])
+@router.get("/devices", response_model=Page[schemas.DeviceListItem])
 async def list_devices(
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
-) -> list[schemas.DeviceListItem]:
-    """The current user's registered devices (own only)."""
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.DeviceListItem]:
+    """The current user's registered devices (own only), oldest first."""
     from app.identity.service import IdentityService
+    from app.platform.pagination import parse_cursor_pair, validate_page_size
 
-    devices = await IdentityService(session).list_devices(
-        user_id=actor.user_id, school_id=actor.school_id
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
+    devices, total, returned, next_cursor, prev_cursor = await IdentityService(
+        session
+    ).list_devices(
+        user_id=actor.user_id,
+        school_id=actor.school_id,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
     )
-    return [schemas.DeviceListItem.model_validate(d) for d in devices]
+    return Page[schemas.DeviceListItem](
+        items=[schemas.DeviceListItem.model_validate(d) for d in devices],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.post("/devices/{device_id}/revoke", response_model=dict[str, bool])

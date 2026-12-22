@@ -57,6 +57,7 @@ from app.platform.errors import (
 )
 from app.platform.models import Job
 from app.platform.outbox import TOPIC_SCORE_CHANGED, enqueue_outbox_event
+from app.platform.pagination import Cursor
 
 CSV_REQUIRED_COLUMNS = ("subject_enrolment_id", "component_key", "status")
 
@@ -213,10 +214,17 @@ class AssessmentService:
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
         workflow_state: str | None = None,
-    ) -> list[Assessment]:
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Assessment], int, int, str | None, str | None]:
         """`school` scope lists everything; `assigned` narrows to the actor's
         teacher assignments (spec §7.2); `own` makes no sense for assessments
-        and is denied."""
+        and is denied.
+
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor).
+        """
         if scope == "assigned":
             return await self._repo.list_assessments(
                 school_id,
@@ -225,6 +233,9 @@ class AssessmentService:
                 subject_id=subject_id,
                 workflow_state=workflow_state,
                 teacher_user_id=actor.user_id,
+                page_size=page_size,
+                cursor=cursor,
+                backward=backward,
             )
         if scope != "school":
             raise ProblemError(PERMISSION_DENIED, "assessments.view requires school or assigned")
@@ -234,6 +245,9 @@ class AssessmentService:
             class_id=class_id,
             subject_id=subject_id,
             workflow_state=workflow_state,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
         )
 
     # ---- score sheet -----------------------------------------------------------
@@ -359,14 +373,25 @@ class AssessmentService:
         (spec §11: offline is limited to entering CA scores, so nothing else
         is ever cached)."""
         from app.assessment.models import EDITABLE_STATES
+        from app.platform.config import get_settings
+        from app.platform.pagination import decode_cursor
 
         out: list[Assessment] = []
+        page_size = get_settings().max_page_size
         for state in sorted(EDITABLE_STATES):
-            out.extend(
-                await self._repo.list_assessments(
-                    actor.school_id, workflow_state=state, teacher_user_id=actor.user_id
+            cursor: Cursor | None = None
+            while True:
+                rows, _total, _returned, next_cursor, _prev = await self._repo.list_assessments(
+                    actor.school_id,
+                    workflow_state=state,
+                    teacher_user_id=actor.user_id,
+                    page_size=page_size,
+                    cursor=cursor,
                 )
-            )
+                out.extend(rows)
+                if next_cursor is None:
+                    break
+                cursor = decode_cursor(next_cursor)
         return out
 
     async def _editable_assessment(self, school_id: UUID, assessment_id: UUID) -> Assessment:

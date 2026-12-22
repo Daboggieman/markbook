@@ -539,7 +539,7 @@ class TestGoldenFlow:
             headers=world.auth(world.admin_token),
         )
         assert runs.status_code == 200
-        rows = runs.json()
+        rows = runs.json()["items"]
         assert len(rows) == 1
         assert rows[0]["status"] == "succeeded"
         assert rows[0]["scheme_id"] == str(scheme_id)
@@ -579,7 +579,7 @@ class TestDeterminism:
                 f"/api/v1/assessments/{world.assessment_id}/processing-runs",
                 headers=world.auth(world.admin_token),
             )
-        ).json()
+        ).json()["items"]
         assert len(runs) == 2
         assert all(r["status"] == "succeeded" for r in runs)
 
@@ -625,7 +625,7 @@ class TestBlockedRun:
                 f"/api/v1/assessments/{world.assessment_id}/processing-runs",
                 headers=world.auth(world.admin_token),
             )
-        ).json()
+        ).json()["items"]
         assert [r["status"] for r in runs] == ["failed", "succeeded"]
 
         body = await _results(world)
@@ -707,7 +707,7 @@ class TestJobReplay:
                 f"/api/v1/assessments/{world.assessment_id}/processing-runs",
                 headers=world.auth(world.admin_token),
             )
-        ).json()
+        ).json()["items"]
         assert len(runs) == 1  # no second run materialised
 
 

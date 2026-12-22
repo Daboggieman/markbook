@@ -18,7 +18,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.academic.models import Enrolment, TeacherAssignment
+from app.academic.models import Class, Enrolment, TeacherAssignment
 from app.people.models import Guardian, Student, StudentGuardian
 from app.platform.pagination import Cursor, page_window
 
@@ -76,8 +76,6 @@ class PeopleRepository:
         live enrolment in that session whose (class_id, section_id) matches a
         teacher assignment — a NULL assignment section means the whole class.
         """
-        from sqlalchemy import or_
-
         stmt = select(Student).where(Student.school_id == school_id)
         if status is not None:
             stmt = stmt.where(Student.status == status)
@@ -112,6 +110,14 @@ class PeopleRepository:
                 | func.lower(Student.last_name).like(needle)
                 | func.lower(Student.admission_no).like(needle)
                 | func.lower(Student.system_id).like(needle)
+                | select(Enrolment.id)
+                .join(Class, Class.id == Enrolment.class_id)
+                .where(
+                    Enrolment.student_id == Student.id,
+                    Enrolment.status == "enrolled",
+                    func.lower(Class.name).like(needle),
+                )
+                .exists()
             )
         if teacher_user_id is not None:
             if session_id is None:

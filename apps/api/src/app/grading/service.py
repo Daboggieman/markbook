@@ -63,6 +63,7 @@ from app.platform.errors import (
 )
 from app.platform.models import Job
 from app.platform.outbox import TOPIC_RESULTS_PROCESSED, enqueue_outbox_event
+from app.platform.pagination import Cursor
 
 
 class GradingService:
@@ -304,10 +305,24 @@ class GradingService:
 
     # ---- history & current results ------------------------------------------------
 
-    async def list_runs(self, school_id: UUID, assessment_id: UUID) -> list[ResultProcessingRun]:
-        """Run history, newest first. Older runs are retained (spec §9.4)."""
+    async def list_runs(
+        self,
+        school_id: UUID,
+        assessment_id: UUID,
+        *,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[ResultProcessingRun], int, int, str | None, str | None]:
+        """Run history, newest first (spec §9.4), keyset-paginated."""
         await self._assessments.get_assessment(school_id, assessment_id)
-        return await self._repo.list_runs(school_id, assessment_id)
+        return await self._repo.list_runs(
+            school_id,
+            assessment_id,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
 
     async def get_results(
         self, school_id: UUID, assessment_id: UUID

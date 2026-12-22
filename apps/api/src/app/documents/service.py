@@ -47,6 +47,7 @@ from app.grading.service import GradingService
 from app.platform.errors import NOT_FOUND, VALIDATION_ERROR, ProblemError
 from app.platform.logging import get_logger
 from app.platform.models import Job, School
+from app.platform.pagination import Cursor, page_window
 from app.workflow.models import PublishedDocument
 
 log = get_logger("documents")
@@ -269,39 +270,71 @@ class DocumentService:
     # ---- API side: listing (Phase 6 reports screen) --------------------------------
 
     async def list_for_assessment(
-        self, school_id: UUID, assessment_id: UUID
-    ) -> list[schemas.DocumentListItem]:
+        self,
+        school_id: UUID,
+        assessment_id: UUID,
+        *,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[schemas.DocumentListItem], int, int, str | None, str | None]:
         """Published documents for one assessment, student-named via the
-        enrolment join, versions ascending. Read-only surface over the
-        INSERT-only published_documents table."""
+        enrolment join. Read-only surface over the INSERT-only
+        published_documents table. Ordered by publication (v1 batch, then a
+        correction's v2 batch), keyset-paginated: (page, total, returned,
+        next_cursor, prev_cursor)."""
+        stmt = select(PublishedDocument).where(
+            PublishedDocument.school_id == school_id,
+            PublishedDocument.assessment_id == assessment_id,
+        )
+        page_rows, total, returned, next_cursor, prev_cursor = await page_window(
+            self._s,
+            stmt,
+            sort_col=PublishedDocument.published_at,
+            pk_col=PublishedDocument.id,
+            sort_value_of=lambda d: d.published_at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
+        names = await self._names_for(page_rows)
+        return (
+            [
+                schemas.DocumentListItem(
+                    id=doc.id,
+                    kind=str(doc.kind),
+                    doc_version=doc.doc_version,
+                    enrolment_id=doc.enrolment_id,
+                    student_name=names[doc.enrolment_id],
+                    supersedes_id=doc.supersedes_id,
+                    correction_reason=doc.correction_reason,
+                    published_at=doc.published_at,
+                )
+                for doc in page_rows
+            ],
+            total,
+            returned,
+            next_cursor,
+            prev_cursor,
+        )
+
+    async def _names_for(self, docs: list[PublishedDocument]) -> dict[UUID, str]:
+        """student_name per enrolment for the page's documents (one query)."""
+        if not docs:
+            return {}
+        enrolment_ids = [d.enrolment_id for d in docs]
         rows = await self._s.execute(
             select(
-                PublishedDocument,
+                SubjectEnrolment.id,
                 Student.first_name,
                 Student.last_name,
             )
-            .join(SubjectEnrolment, SubjectEnrolment.id == PublishedDocument.enrolment_id)
             .join(Enrolment, Enrolment.id == SubjectEnrolment.enrolment_id)
             .join(Student, Student.id == Enrolment.student_id)
-            .where(
-                PublishedDocument.school_id == school_id,
-                PublishedDocument.assessment_id == assessment_id,
-            )
-            .order_by(Student.first_name, Student.last_name, PublishedDocument.doc_version)
+            .where(SubjectEnrolment.id.in_(enrolment_ids))
         )
-        return [
-            schemas.DocumentListItem(
-                id=doc.id,
-                kind=str(doc.kind),
-                doc_version=doc.doc_version,
-                enrolment_id=doc.enrolment_id,
-                student_name=f"{first} {last}",
-                supersedes_id=doc.supersedes_id,
-                correction_reason=doc.correction_reason,
-                published_at=doc.published_at,
-            )
-            for doc, first, last in rows
-        ]
+        return {seat_id: f"{first} {last}" for seat_id, first, last in rows}
 
     # ---- internals -----------------------------------------------------------------
 

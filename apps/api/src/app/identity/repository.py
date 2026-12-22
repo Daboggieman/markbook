@@ -1,11 +1,13 @@
 """Identity repository — SQL queries (Phase 1)."""
 
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.identity.models import Device, Session, User
+from app.platform.pagination import Cursor, page_window
 
 
 class IdentityRepository:
@@ -161,10 +163,29 @@ class IdentityRepository:
         device.last_seen_at = datetime.now(UTC)
         await self._s.flush()
 
-    async def list_devices(self, *, user_id: UUID, school_id: UUID) -> list[Device]:
-        result = await self._s.execute(
+    async def list_devices(
+        self,
+        *,
+        user_id: UUID,
+        school_id: UUID,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Device], int, int, str | None, str | None]:
+        """The user's registered devices, oldest first, keyset-paginated."""
+        stmt = (
             select(Device)
             .where(Device.user_id == user_id, Device.school_id == school_id)
-            .order_by(Device.registered_at)
+            .order_by(Device.registered_at, Device.id)
         )
-        return list(result.scalars().all())
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=Device.registered_at,
+            pk_col=Device.id,
+            sort_value_of=lambda d: d.registered_at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )

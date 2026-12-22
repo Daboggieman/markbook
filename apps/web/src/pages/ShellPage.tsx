@@ -24,11 +24,17 @@ export function ShellPage() {
   const { profile, logout } = useAuth();
   const navigate = useNavigate();
 
-  const visible = NAV_ITEMS.filter((item) => !item.permission || hasPermission(profile, item.permission));
+  const visible = NAV_ITEMS.filter(
+    (item) => !item.permission || hasPermission(profile, item.permission),
+  );
 
   return (
     <div className="app-shell">
       <nav className="app-nav" aria-label="Main">
+        <p className="brand">
+          Markbook
+          <span className="flag" aria-hidden="true"></span>
+        </p>
         <ul>
           {visible.map((item) => (
             <li key={item.to}>
@@ -38,11 +44,13 @@ export function ShellPage() {
             </li>
           ))}
         </ul>
+        <p className="nav-foot">School records</p>
       </nav>
       <main className="app-main">
-        <header style={{ display: "flex", justifyContent: "space-between" }}>
-          <p>
-            {profile?.username} · {profile?.email}
+        <header className="app-bar">
+          <p className="who">
+            Signed in as <strong>{profile?.username}</strong>
+            {profile?.email ? <> · {profile.email}</> : null}
           </p>
           <button
             type="button"
