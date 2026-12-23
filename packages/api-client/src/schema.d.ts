@@ -407,7 +407,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Student */
+        /**
+         * Get Student
+         * @description Full student detail (round-1 S4): gated on the view_details capability,
+         *     separate from the roster list (students.view).
+         */
         get: operations["get_student_api_v1_students__student_id__get"];
         put?: never;
         post?: never;
@@ -433,6 +437,27 @@ export interface paths {
          *     context — the row is stamped, not removed.
          */
         post: operations["archive_student_api_v1_students__student_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Student
+         * @description Reverse an archive (round-1 S2): status back to active, archived_at
+         *     cleared. Same version discipline and history invariance as archive.
+         */
+        post: operations["unarchive_student_api_v1_students__student_id__unarchive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -469,6 +494,51 @@ export interface paths {
         /** Create Guardian */
         post: operations["create_guardian_api_v1_guardians_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Student Documents
+         * @description The student's uploaded material with time-limited download URLs.
+         */
+        get: operations["list_student_documents_api_v1_students__student_id__documents_get"];
+        put?: never;
+        /**
+         * Upload Student Document
+         * @description Store one student file (PDF or image). Multipart form: `file` + `kind`
+         *     ('passport' | 'document') + optional `description`.
+         */
+        post: operations["upload_student_document_api_v1_students__student_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Student Document
+         * @description Remove a document reference (the object in storage stays — append-only).
+         */
+        delete: operations["delete_student_document_api_v1_students__student_id__documents__document_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -520,11 +590,30 @@ export interface paths {
         /** List Levels */
         get: operations["list_levels_api_v1_educational_levels_get"];
         put?: never;
-        post?: never;
+        /** Create Level */
+        post: operations["create_level_api_v1_educational_levels_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/educational-levels/{level_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Level */
+        delete: operations["delete_level_api_v1_educational_levels__level_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Level */
+        patch: operations["update_level_api_v1_educational_levels__level_id__patch"];
         trace?: never;
     };
     "/api/v1/classes": {
@@ -1509,6 +1598,15 @@ export interface components {
             /** Rows */
             rows: components["schemas"]["ScoreRowInput"][];
         };
+        /** Body_upload_student_document_api_v1_students__student_id__documents_post */
+        Body_upload_student_document_api_v1_students__student_id__documents_post: {
+            /** Kind */
+            kind: string;
+            /** File */
+            file: string;
+            /** Description */
+            description?: string | null;
+        };
         /** BootstrapAssessment */
         BootstrapAssessment: {
             /**
@@ -1645,6 +1743,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+            /** Section Id */
+            section_id?: string | null;
             /**
              * Is Optional
              * @default false
@@ -1673,6 +1773,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+            /** Section Id */
+            section_id: string | null;
             /** Is Optional */
             is_optional: boolean;
             /**
@@ -1844,6 +1946,13 @@ export interface components {
             /** Candidates */
             candidates: components["schemas"]["DuplicateCandidate"][];
         };
+        /** EducationalLevelCreate */
+        EducationalLevelCreate: {
+            /** Name */
+            name: string;
+            /** Ordinal */
+            ordinal: number;
+        };
         /** EducationalLevelResponse */
         EducationalLevelResponse: {
             /**
@@ -1865,6 +1974,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** EducationalLevelUpdate */
+        EducationalLevelUpdate: {
+            /** Name */
+            name: string;
+            /** Ordinal */
+            ordinal: number;
         };
         /** EffectivePermission */
         EffectivePermission: {
@@ -2806,6 +2929,51 @@ export interface components {
              * @default false
              */
             allow_duplicate: boolean;
+        };
+        /**
+         * StudentDocumentItem
+         * @description One stored student document with a time-limited download_url.
+         */
+        StudentDocumentItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** File Name */
+            file_name: string;
+            /** Description */
+            description: string | null;
+            /** Mime Type */
+            mime_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Checksum */
+            checksum: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Download Url */
+            download_url: string;
+        };
+        /**
+         * StudentDocumentUploaded
+         * @description Response to an upload — the durable metadata (id + checksum).
+         */
+        StudentDocumentUploaded: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Checksum */
+            checksum: string;
+            /** Size Bytes */
+            size_bytes: number;
         };
         /** StudentResponse */
         StudentResponse: {
@@ -4104,6 +4272,43 @@ export interface operations {
             };
         };
     };
+    unarchive_student_api_v1_students__student_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_student_guardians_api_v1_students__student_id__guardians_get: {
         parameters: {
             query?: never;
@@ -4197,6 +4402,104 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GuardianResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_student_documents_api_v1_students__student_id__documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentDocumentItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_student_document_api_v1_students__student_id__documents_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_student_document_api_v1_students__student_id__documents_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentDocumentUploaded"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_student_document_api_v1_students__student_id__documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4346,6 +4649,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EducationalLevelResponse"][];
+                };
+            };
+        };
+    };
+    create_level_api_v1_educational_levels_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EducationalLevelCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EducationalLevelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_level_api_v1_educational_levels__level_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_level_api_v1_educational_levels__level_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                level_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EducationalLevelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EducationalLevelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -29,6 +29,7 @@ STUDENT_PERMS = (
     "students.edit",
     "students.archive",
     "students.check-duplicates",
+    "students.view_details",
 )
 
 
@@ -430,3 +431,199 @@ class TestScope:
         r = await world.client.get("/api/v1/students", headers=world.auth(world.teacher_token))
         assert r.status_code == 422
         assert r.json()["code"] == "VALIDATION_ERROR"
+
+
+class _FakeStorage:
+    """In-memory stand-in for the documents StorageClient protocol."""
+
+    def __init__(self) -> None:
+        self.blobs: dict[str, bytes] = {}
+
+    def put(self, key: str, data: bytes) -> str:
+        import hashlib
+
+        self.blobs[key] = data
+        return hashlib.sha256(data).hexdigest()
+
+    def presigned_get(self, key: str, expires_in: int = 300) -> str:
+        return f"https://example.invalid/{key}?sig=fake"
+
+
+def _override_storage(monkeypatch) -> _FakeStorage:
+    fake = _FakeStorage()
+    monkeypatch.setattr("app.people.router.get_storage", lambda: fake)
+    return fake
+
+
+class TestStudentUnarchive:
+    async def test_unarchive_reverses_archive(self, world) -> None:
+        sid = str(world.student_ids[0])
+        arch = await world.client.post(
+            f"/api/v1/students/{sid}/archive",
+            json={"version": 1},
+            headers=world.auth(world.admin_token),
+        )
+        assert arch.status_code == 200
+        assert arch.json()["status"] == "archived"
+        assert arch.json()["version"] == 2
+
+        un = await world.client.post(
+            f"/api/v1/students/{sid}/unarchive",
+            json={"version": 2},
+            headers=world.auth(world.admin_token),
+        )
+        assert un.status_code == 200
+        body = un.json()
+        assert body["status"] == "active"
+        assert body["archived_at"] is None
+        assert body["version"] == 3
+
+        # Back in the active roster:
+        roster = await world.client.get(
+            "/api/v1/students", headers=world.auth(world.admin_token)
+        )
+        assert sid in {s["id"] for s in roster.json()["items"]}
+
+    async def test_unarchive_requires_matching_version(self, world) -> None:
+        sid = str(world.student_ids[0])
+        stale = await world.client.post(
+            f"/api/v1/students/{sid}/unarchive",
+            json={"version": 99},
+            headers=world.auth(world.admin_token),
+        )
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "VERSION_CONFLICT"
+
+    async def test_archive_then_unarchive_requires_edit_not_archive_perm(self, world) -> None:
+        sid = str(world.student_ids[0])
+        # Teacher has students.view (assigned) only — students.edit gated.
+        r = await world.client.post(
+            f"/api/v1/students/{sid}/unarchive",
+            json={"version": 1},
+            headers=world.auth(world.teacher_token),
+        )
+        assert r.status_code == 403
+
+
+class TestStudentDocuments:
+    async def test_upload_list_and_download_url(self, world, monkeypatch) -> None:
+        fake = _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        payload = b"%PDF-1.4 fake pdf bytes"
+        up = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("report.pdf", payload, "application/pdf")},
+            data={"kind": "document", "description": "Term 1 report"},
+            headers=world.auth(world.admin_token),
+        )
+        assert up.status_code == 201
+        body = up.json()
+        assert body["document_id"]
+        import hashlib
+
+        assert body["checksum"] == hashlib.sha256(payload).hexdigest()
+        assert body["size_bytes"] == len(payload)
+        assert list(fake.blobs)  # bytes actually stored
+
+        listing = await world.client.get(
+            f"/api/v1/students/{sid}/documents",
+            headers=world.auth(world.admin_token),
+        )
+        assert listing.status_code == 200
+        docs = listing.json()
+        assert len(docs) == 1
+        assert docs[0]["kind"] == "document"
+        assert docs[0]["description"] == "Term 1 report"
+        assert docs[0]["mime_type"] == "application/pdf"
+        assert "sig=fake" in docs[0]["download_url"]
+
+    async def test_only_one_passport_allowed(self, world, monkeypatch) -> None:
+        _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        h = world.auth(world.admin_token)
+        png = b"\x89PNG\r\n\x1a\nfake"
+        first = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("face.png", png, "image/png")},
+            data={"kind": "passport"},
+            headers=h,
+        )
+        assert first.status_code == 201
+        second = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("face2.png", png, "image/png")},
+            data={"kind": "passport"},
+            headers=h,
+        )
+        assert second.status_code == 422
+
+    async def test_non_pdf_image_rejected(self, world, monkeypatch) -> None:
+        _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        r = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("notes.txt", b"plain text", "text/plain")},
+            data={"kind": "document"},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 422
+
+    async def test_octet_stream_reported_as_pdf_still_allowed(self, world, monkeypatch) -> None:
+        fake = _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        # Browsers report generic uploads as application/octet-stream; the
+        # .pdf extension must decide, else every school upload would 422.
+        r = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("letter.pdf", b"%PDF-1.4", "application/octet-stream")},
+            data={"kind": "document"},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201
+        assert fake.blobs
+
+    async def test_delete_removes_reference(self, world, monkeypatch) -> None:
+        _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        h = world.auth(world.admin_token)
+        up = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("show.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"kind": "document"},
+            headers=h,
+        )
+        did = up.json()["document_id"]
+        dele = await world.client.delete(
+            f"/api/v1/students/{sid}/documents/{did}", headers=h
+        )
+        assert dele.status_code == 204
+        listing = await world.client.get(
+            f"/api/v1/students/{sid}/documents", headers=h
+        )
+        assert listing.json() == []
+
+    async def test_unknown_student_404_and_gates(self, world, monkeypatch) -> None:
+        _override_storage(monkeypatch)
+        h = world.auth(world.admin_token)
+        up = await world.client.post(
+            f"/api/v1/students/{uuid4()}/documents",
+            files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"kind": "document"},
+            headers=h,
+        )
+        assert up.status_code == 404
+
+        sid = str(world.student_ids[0])
+        # Teacher (students.view only) cannot upload (edit) nor list (view_details).
+        barred = await world.client.post(
+            f"/api/v1/students/{sid}/documents",
+            files={"file": ("a.pdf", b"%PDF-1.4", "application/pdf")},
+            data={"kind": "document"},
+            headers=world.auth(world.teacher_token),
+        )
+        assert barred.status_code == 403
+        listing = await world.client.get(
+            f"/api/v1/students/{sid}/documents",
+            headers=world.auth(world.teacher_token),
+        )
+        assert listing.status_code == 403

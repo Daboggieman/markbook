@@ -1108,6 +1108,7 @@
           "people"
         ],
         "summary": "Get Student",
+        "description": "Full student detail (round-1 S4): gated on the view_details capability,\nseparate from the roster list (students.view).",
         "operationId": "get_student_api_v1_students__student_id__get",
         "parameters": [
           {
@@ -1204,6 +1205,69 @@
         "summary": "Archive Student",
         "description": "Archive, never delete (spec \u00a76). Enrolments and results keep their\ncontext \u2014 the row is stamped, not removed.",
         "operationId": "archive_student_api_v1_students__student_id__archive_post",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Student Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StudentArchive"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/students/{student_id}/unarchive": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Unarchive Student",
+        "description": "Reverse an archive (round-1 S2): status back to active, archived_at\ncleared. Same version discipline and history invariance as archive.",
+        "operationId": "unarchive_student_api_v1_students__student_id__unarchive_post",
         "parameters": [
           {
             "name": "student_id",
@@ -1422,6 +1486,162 @@
         }
       }
     },
+    "/api/v1/students/{student_id}/documents": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Upload Student Document",
+        "description": "Store one student file (PDF or image). Multipart form: `file` + `kind`\n('passport' | 'document') + optional `description`.",
+        "operationId": "upload_student_document_api_v1_students__student_id__documents_post",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Student Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_student_document_api_v1_students__student_id__documents_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentDocumentUploaded"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List Student Documents",
+        "description": "The student's uploaded material with time-limited download URLs.",
+        "operationId": "list_student_documents_api_v1_students__student_id__documents_get",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Student Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StudentDocumentItem"
+                  },
+                  "title": "Response List Student Documents Api V1 Students  Student Id  Documents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/students/{student_id}/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete Student Document",
+        "description": "Remove a document reference (the object in storage stays \u2014 append-only).",
+        "operationId": "delete_student_document_api_v1_students__student_id__documents__document_id__delete",
+        "parameters": [
+          {
+            "name": "student_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Student Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/academic-sessions": {
       "get": {
         "tags": [
@@ -1607,11 +1827,157 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/EducationalLevelResponse"
                   },
-                  "type": "array",
                   "title": "Response List Levels Api V1 Educational Levels Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Create Level",
+        "operationId": "create_level_api_v1_educational_levels_post",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EducationalLevelCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EducationalLevelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/educational-levels/{level_id}": {
+      "patch": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Update Level",
+        "operationId": "update_level_api_v1_educational_levels__level_id__patch",
+        "parameters": [
+          {
+            "name": "level_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Level Id"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EducationalLevelUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EducationalLevelResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Level",
+        "operationId": "delete_level_api_v1_educational_levels__level_id__delete",
+        "parameters": [
+          {
+            "name": "level_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Level Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -4630,6 +4996,36 @@
         ],
         "title": "BatchScoreUpsert"
       },
+      "Body_upload_student_document_api_v1_students__student_id__documents_post": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file"
+        ],
+        "title": "Body_upload_student_document_api_v1_students__student_id__documents_post"
+      },
       "BootstrapAssessment": {
         "properties": {
           "assessment_id": {
@@ -4913,6 +5309,18 @@
             "format": "uuid",
             "title": "Subject Id"
           },
+          "section_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Id"
+          },
           "is_optional": {
             "type": "boolean",
             "title": "Is Optional",
@@ -4948,6 +5356,18 @@
             "format": "uuid",
             "title": "Subject Id"
           },
+          "section_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Id"
+          },
           "is_optional": {
             "type": "boolean",
             "title": "Is Optional"
@@ -4964,6 +5384,7 @@
           "school_id",
           "class_id",
           "subject_id",
+          "section_id",
           "is_optional",
           "created_at"
         ],
@@ -5397,6 +5818,28 @@
         ],
         "title": "DuplicateCheckResponse"
       },
+      "EducationalLevelCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "ordinal": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Ordinal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ordinal"
+        ],
+        "title": "EducationalLevelCreate"
+      },
       "EducationalLevelResponse": {
         "properties": {
           "id": {
@@ -5421,6 +5864,15 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
           }
         },
         "type": "object",
@@ -5429,9 +5881,33 @@
           "school_id",
           "name",
           "ordinal",
-          "created_at"
+          "created_at",
+          "updated_at",
+          "version"
         ],
         "title": "EducationalLevelResponse"
+      },
+      "EducationalLevelUpdate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "ordinal": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Ordinal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ordinal"
+        ],
+        "title": "EducationalLevelUpdate"
       },
       "EffectivePermission": {
         "properties": {
@@ -7695,6 +8171,94 @@
           "last_name"
         ],
         "title": "StudentCreate"
+      },
+      "StudentDocumentItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "checksum": {
+            "type": "string",
+            "title": "Checksum"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_name",
+          "description",
+          "mime_type",
+          "size_bytes",
+          "checksum",
+          "created_at",
+          "download_url"
+        ],
+        "title": "StudentDocumentItem",
+        "description": "One stored student document with a time-limited download_url."
+      },
+      "StudentDocumentUploaded": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "checksum": {
+            "type": "string",
+            "title": "Checksum"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "checksum",
+          "size_bytes"
+        ],
+        "title": "StudentDocumentUploaded",
+        "description": "Response to an upload \u2014 the durable metadata (id + checksum)."
       },
       "StudentResponse": {
         "properties": {

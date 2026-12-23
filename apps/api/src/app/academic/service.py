@@ -111,7 +111,9 @@ class AcademicService:
             EducationalLevel, school_id=school_id, id_=level_id, label="Educational level"
         )
 
-    async def create_level(self, school_id: UUID, data: schemas.EducationalLevelCreate) -> EducationalLevel:
+    async def create_level(
+        self, school_id: UUID, data: schemas.EducationalLevelCreate
+    ) -> EducationalLevel:
         level = EducationalLevel(
             school_id=school_id, name=data.name.strip(), ordinal=data.ordinal
         )
@@ -200,6 +202,18 @@ class AcademicService:
             )
             if section is None:
                 raise ProblemError(NOT_FOUND, "Section not found in that class", status=404)
+        # Overlap rule (owner decision 2026-12-22): a subject is offered to a
+        # class exactly once. A whole-class row covers every section, so a
+        # section row for that subject is redundant, and offering a subject
+        # whole-class when a section already owns it is equally redundant.
+        existing = await self._repo.get_class_subject(data.class_id, data.subject_id)
+        if existing is not None and (
+            data.section_id is None or existing.section_id is None
+        ):
+            raise ProblemError(
+                CONFLICT,
+                "That subject is already offered by the class",
+            )
         class_subject = ClassSubject(
             school_id=school_id,
             class_id=data.class_id,
@@ -212,7 +226,7 @@ class AcademicService:
         except IntegrityError as exc:
             raise ProblemError(
                 CONFLICT,
-                "That subject is already offered — to the whole class or that section",
+                "That subject is already offered by the class",
             ) from exc
 
     # ---- enrolments ---------------------------------------------------------------

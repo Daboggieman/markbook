@@ -21,7 +21,7 @@ import {
   Loading,
   Panel,
 } from "../components/ui";
-import { unwrap, useApiQuery } from "../hooks/useApiQuery";
+import { unwrap, useApiQuery, type QueryState } from "../hooks/useApiQuery";
 import { fmtDate } from "../lib/date";
 
 type Session = components["schemas"]["AcademicSessionResponse"];
@@ -189,9 +189,7 @@ function TermsPanel({
         <Field label="Name">
           <input name="name" required placeholder="First Term" />
         </Field>
-        <Field label="Ordinal">
-          <input name="ordinal" type="number" min={1} required />
-        </Field>
+        <OrderField name="ordinal" placeholder="1" />
         <Field label="Start">
           <input name="start_date" type="date" />
         </Field>
@@ -225,6 +223,19 @@ function TermsPanel({
   );
 }
 
+/**
+ * "Order" label + helper everywhere the position-in-list is edited (owner
+ * decision 2026-12-22: relabel "ordinal" to plainer wording).
+ */
+function OrderField({ name, placeholder }: { name: string; placeholder: string }) {
+  return (
+    <Field label="Order">
+      <input name={name} type="number" min={1} placeholder={placeholder} />
+      <small className="field-hint">Order in the list — lower numbers appear first.</small>
+    </Field>
+  );
+}
+
 function LevelsAndClassesPanel({
   canManage,
   onClassSelected,
@@ -236,6 +247,7 @@ function LevelsAndClassesPanel({
     () => unwrap(api.GET("/api/v1/educational-levels", {})),
     [],
   );
+  const [editing, setEditing] = useState<string | null>(null);
   const [levelId, setLevelId] = useState<string | null>(null);
   const classesQ = useApiQuery(
     () =>
@@ -250,7 +262,122 @@ function LevelsAndClassesPanel({
   );
   return (
     <Panel title="Levels and classes">
-      <Field label="Level (seeded)">
+      <h3 className="panel-sub">Levels</h3>
+      {levelsQ.loading && <Loading />}
+      {levelsQ.error && <ErrorBanner message={levelsQ.error} />}
+      {levelsQ.data && levelsQ.data.length === 0 && (
+        <Empty label="No levels yet." />
+      )}
+      {levelsQ.data && levelsQ.data.length > 0 && (
+        <DataTable headers={["Name", "Order", ""]}>
+          {levelsQ.data.map((l: Level) =>
+            editing === l.id ? (
+              <tr key={l.id}>
+                <td colSpan={3}>
+                  <form
+                    className="inline-form"
+                    onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget);
+                      await unwrap(
+                        api.PATCH(`/api/v1/educational-levels/{level_id}`, {
+                          params: {
+                            path: { level_id: l.id },
+                            header: { "Idempotency-Key": newIdempotencyKey() },
+                          },
+                          body: {
+                            name: String(f.get("name") || "").trim(),
+                            ordinal: Number(f.get("ordinal")),
+                          },
+                        }),
+                      );
+                      setEditing(null);
+                      levelsQ.reload();
+                    }}
+                  >
+                    <input
+                      name="name"
+                      defaultValue={l.name}
+                      required
+                      aria-label="Level name"
+                    />
+                    <input
+                      name="ordinal"
+                      type="number"
+                      min={1}
+                      defaultValue={l.ordinal}
+                      required
+                      aria-label="Order"
+                    />
+                    <button type="submit">Save</button>
+                    <button type="button" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                  </form>
+                </td>
+              </tr>
+            ) : (
+              <tr key={l.id}>
+                <td>{l.name}</td>
+                <td>{l.ordinal}</td>
+                <td className="row-actions">
+                  <button
+                    type="button"
+                    disabled={!canManage}
+                    onClick={() => setEditing(l.id)}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    disabled={!canManage}
+                    onClick={async () => {
+                      if (!window.confirm(`Delete level "${l.name}"? Classes under it must be removed first.`)) return;
+                      try {
+                        await unwrap(
+                          api.DELETE("/api/v1/educational-levels/{level_id}", {
+                            params: { path: { level_id: l.id } },
+                          }),
+                        );
+                        if (levelId === l.id) setLevelId(null);
+                        levelsQ.reload();
+                      } catch (err) {
+                        window.alert(problemMessage(err));
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ),
+          )}
+        </DataTable>
+      )}
+      <CreateForm
+        can={canManage}
+        submitLabel="Add level"
+        onSubmit={async (f) => {
+          await unwrap(
+            api.POST("/api/v1/educational-levels", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
+              body: {
+                name: String(f.get("name") || "").trim(),
+                ordinal: Number(f.get("ordinal")),
+              },
+            }),
+          );
+          levelsQ.reload();
+        }}
+      >
+        <Field label="Name">
+          <input name="name" required placeholder="Junior Secondary" />
+        </Field>
+        <OrderField name="ordinal" placeholder="1" />
+      </CreateForm>
+      <h3 className="panel-sub">Classes</h3>
+      <Field label="Level">
         <select
           defaultValue=""
           onChange={(e) => {
@@ -265,8 +392,6 @@ function LevelsAndClassesPanel({
           ))}
         </select>
       </Field>
-      {levelsQ.loading && <Loading />}
-      {levelsQ.error && <ErrorBanner message={levelsQ.error} />}
       {levelId && (
         <CreateForm
           can={canManage}
@@ -288,9 +413,7 @@ function LevelsAndClassesPanel({
           <Field label="Class name">
             <input name="name" required placeholder="Primary 1" />
           </Field>
-          <Field label="Ordinal">
-            <input name="ordinal" type="number" />
-          </Field>
+          <OrderField name="ordinal" placeholder="auto" />
         </CreateForm>
       )}
       {classesQ.loading && levelId && <Loading />}
@@ -299,7 +422,7 @@ function LevelsAndClassesPanel({
         <Empty label="No classes at this level." />
       )}
       {levelId && classesQ.data && classesQ.data.length > 0 && (
-        <DataTable headers={["Name", "Ordinal", ""]}>
+        <DataTable headers={["Name", "Order", ""]}>
           {classesQ.data.map((c: Class) => (
             <tr key={c.id}>
               <td>{c.name}</td>
@@ -320,9 +443,11 @@ function LevelsAndClassesPanel({
 function ClassDetailPanel({
   classId,
   canManage,
+  subjectsQ,
 }: {
   classId: string;
   canManage: boolean;
+  subjectsQ: QueryState<Subject[]>;
 }) {
   const sectionsQ = useApiQuery(
     () =>
@@ -333,10 +458,7 @@ function ClassDetailPanel({
       ),
     [classId],
   );
-  const subjectsQ = useApiQuery(
-    () => unwrap(api.GET("/api/v1/subjects", {})),
-    [],
-  );
+  const [scope, setScope] = useState<string>(""); // "" = whole class, else section id
   const csQ = useApiQuery(
     () =>
       unwrap(
@@ -349,6 +471,11 @@ function ClassDetailPanel({
   const subjectName = (subjectId: string): string =>
     (subjectsQ.data ?? []).find((s: Subject) => s.id === subjectId)?.name ??
     subjectId.slice(0, 8);
+  const sectionName = (sectionId: string | null): string =>
+    sectionId == null
+      ? "Whole class"
+      : (sectionsQ.data ?? []).find((s: Section) => s.id === sectionId)?.name ??
+        sectionId.slice(0, 8);
   return (
     <>
       <Panel title="Sections of selected class">
@@ -372,7 +499,7 @@ function ClassDetailPanel({
         {sectionsQ.loading && <Loading />}
         {sectionsQ.error && <ErrorBanner message={sectionsQ.error} />}
         {sectionsQ.data && sectionsQ.data.length === 0 && (
-          <Empty label="No sections." />
+          <Empty label="No sections yet — sections are optional." />
         )}
         {sectionsQ.data && sectionsQ.data.length > 0 && (
           <DataTable headers={["Name"]}>
@@ -384,7 +511,24 @@ function ClassDetailPanel({
           </DataTable>
         )}
       </Panel>
-      <Panel title="Subjects taught in this class">
+      <Panel title="Class subjects">
+        <Field label="Offered to">
+          <select
+            value={scope}
+            onChange={(e) => setScope(e.target.value)}
+            aria-describedby="class-subject-scope-hint"
+          >
+            <option value="">Whole class</option>
+            {(sectionsQ.data ?? []).map((s: Section) => (
+              <option key={s.id} value={s.id}>
+                Section {s.name}
+              </option>
+            ))}
+          </select>
+          <small id="class-subject-scope-hint" className="field-hint">
+            Sections of this class may offer different subjects.
+          </small>
+        </Field>
         <CreateForm
           can={canManage}
           submitLabel="Assign subject"
@@ -395,6 +539,7 @@ function ClassDetailPanel({
                 body: {
                   class_id: classId,
                   subject_id: String(f.get("subject_id") || ""),
+                  section_id: scope === "" ? null : scope,
                   is_optional: f.get("is_optional") === "on",
                 },
               }),
@@ -423,10 +568,11 @@ function ClassDetailPanel({
           <Empty label="No subjects assigned." />
         )}
         {csQ.data && csQ.data.length > 0 && (
-          <DataTable headers={["Subject", "Optional"]}>
+          <DataTable headers={["Subject", "Offered to", "Optional"]}>
             {csQ.data.map((cs: ClassSubject) => (
               <tr key={cs.id}>
                 <td>{subjectName(cs.subject_id)}</td>
+                <td>{sectionName(cs.section_id)}</td>
                 <td>{cs.is_optional ? "✓" : ""}</td>
               </tr>
             ))}
@@ -437,8 +583,13 @@ function ClassDetailPanel({
   );
 }
 
-function SubjectsPanel({ canManage }: { canManage: boolean }) {
-  const q = useApiQuery(() => unwrap(api.GET("/api/v1/subjects", {})), []);
+function SubjectsPanel({
+  canManage,
+  subjectsQ,
+}: {
+  canManage: boolean;
+  subjectsQ: QueryState<Subject[]>;
+}) {
   return (
     <Panel title="Subjects">
       <CreateForm
@@ -454,7 +605,7 @@ function SubjectsPanel({ canManage }: { canManage: boolean }) {
               },
             }),
           );
-          q.reload();
+          subjectsQ.reload();
         }}
       >
         <Field label="Name">
@@ -464,12 +615,14 @@ function SubjectsPanel({ canManage }: { canManage: boolean }) {
           <input name="code" placeholder="MTH" />
         </Field>
       </CreateForm>
-      {q.loading && <Loading />}
-      {q.error && <ErrorBanner message={q.error} />}
-      {q.data && q.data.length === 0 && <Empty label="No subjects yet." />}
-      {q.data && q.data.length > 0 && (
+      {subjectsQ.loading && <Loading />}
+      {subjectsQ.error && <ErrorBanner message={subjectsQ.error} />}
+      {subjectsQ.data && subjectsQ.data.length === 0 && (
+        <Empty label="No subjects yet." />
+      )}
+      {subjectsQ.data && subjectsQ.data.length > 0 && (
         <DataTable headers={["Name", "Code"]}>
-          {q.data.map((s: Subject) => (
+          {subjectsQ.data.map((s: Subject) => (
             <tr key={s.id}>
               <td>{s.name}</td>
               <td>{s.code ?? "—"}</td>
@@ -485,6 +638,9 @@ export function AcademicPage() {
   const { profile } = useAuth();
   const canManage = hasPermission(profile, "academic.manage");
   const [classId, setClassId] = useState<string | null>(null);
+  // Hoisted so "Add subject" refreshes the "Class subjects" subject picker
+  // immediately (round-1: newly-added subjects must appear without a reload).
+  const subjectsQ = useApiQuery(() => unwrap(api.GET("/api/v1/subjects", {})), []);
   return (
     <section>
       <h2>Academic setup</h2>
@@ -498,11 +654,15 @@ export function AcademicPage() {
             canManage={canManage}
             onClassSelected={setClassId}
           />
-          <SubjectsPanel canManage={canManage} />
+          <SubjectsPanel canManage={canManage} subjectsQ={subjectsQ} />
         </div>
         <div className="page-stack">
           {classId ? (
-            <ClassDetailPanel classId={classId} canManage={canManage} />
+            <ClassDetailPanel
+              classId={classId}
+              canManage={canManage}
+              subjectsQ={subjectsQ}
+            />
           ) : (
             <Panel title="Sections and class subjects">
               <Empty label="Pick a class on the left to manage its sections and subjects." />

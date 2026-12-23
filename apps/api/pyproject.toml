@@ -20,6 +20,7 @@ dependencies = [
     "uuid7>=0.1.0",
     "structlog>=24.4",
     "prometheus-client>=0.21",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]

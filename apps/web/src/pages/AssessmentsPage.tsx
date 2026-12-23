@@ -133,18 +133,20 @@ function useReference(
 }
 
 function CreateAssessmentPanel({
-  ref_,
   canManage,
   onCreated,
 }: {
-  ref_: Reference | null;
   canManage: boolean;
   onCreated: () => void;
 }) {
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
+  // Own reference data driven by THIS form's selections (not the page
+  // filter's): choosing a session here must load that session's terms and
+  // choosing a class must load its sections (round-1 fix).
+  const { ref, error } = useReference(sessionId, classId);
   if (!canManage) return null;
-  if (!ref_) return <Loading label="Loading reference data…" />;
+  if (!ref) return <Loading label="Loading reference data…" />;
   return (
     <Panel title="Create assessment">
       <CreateForm
@@ -167,6 +169,7 @@ function CreateAssessmentPanel({
           onCreated();
         }}
       >
+        {error && <ErrorBanner message={error} />}
         <Field label="Session">
           <select
             value={sessionId}
@@ -174,7 +177,7 @@ function CreateAssessmentPanel({
             required
           >
             <option value="">—</option>
-            {ref_.sessions.map((s) => (
+            {ref.sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -184,7 +187,7 @@ function CreateAssessmentPanel({
         <Field label="Term">
           <select name="term_id" required defaultValue="">
             <option value="">—</option>
-            {ref_.terms.map((t) => (
+            {ref.terms.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -198,7 +201,7 @@ function CreateAssessmentPanel({
             required
           >
             <option value="">—</option>
-            {ref_.classes.map((c) => (
+            {ref.classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -208,7 +211,7 @@ function CreateAssessmentPanel({
         <Field label="Section (optional)">
           <select name="section_id" defaultValue="">
             <option value="">—</option>
-            {ref_.sections.map((s) => (
+            {ref.sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -218,7 +221,7 @@ function CreateAssessmentPanel({
         <Field label="Subject">
           <select name="subject_id" required defaultValue="">
             <option value="">—</option>
-            {ref_.subjects.map((s) => (
+            {ref.subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
                 {s.code ? ` (${s.code})` : ""}
@@ -229,7 +232,7 @@ function CreateAssessmentPanel({
         <Field label="Template version (active only)">
           <select name="template_version_id" required defaultValue="">
             <option value="">—</option>
-            {ref_.versions.map((v) => (
+            {ref.versions.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}
               </option>
@@ -271,11 +274,7 @@ function AssessmentsPageInner() {
   return (
     <section>
       <h2>Assessments</h2>
-      <CreateAssessmentPanel
-        ref_={ref}
-        canManage={canManage}
-        onCreated={listQ.reload}
-      />
+      <CreateAssessmentPanel canManage={canManage} onCreated={listQ.reload} />
       <Panel title="All assessments">
         <div className="inline-form">
           <Field label="Session">

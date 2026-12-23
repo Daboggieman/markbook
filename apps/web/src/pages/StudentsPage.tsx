@@ -8,6 +8,7 @@
  */
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
@@ -415,6 +416,8 @@ function StudentsPageInner() {
   const { profile } = useAuth();
   const canCreate = hasPermission(profile, "students.create");
   const canArchive = hasPermission(profile, "students.archive");
+  const canViewDetails = hasPermission(profile, "students.view_details");
+  const canEdit = hasPermission(profile, "students.edit");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [sessionId, setSessionId] = useState("");
@@ -510,7 +513,15 @@ function StudentsPageInner() {
               {listQ.page.items.map((s: Student) => (
                 <tr key={s.id}>
                   <td>
-                    {s.first_name} {s.middle_name ?? ""} {s.last_name}
+                    {canViewDetails ? (
+                      <Link to={`/students/${s.id}`}>
+                        {s.first_name} {s.middle_name ?? ""} {s.last_name}
+                      </Link>
+                    ) : (
+                      <>
+                        {s.first_name} {s.middle_name ?? ""} {s.last_name}
+                      </>
+                    )}
                   </td>
                   <td>{s.admission_no ?? "—"}</td>
                   <td>
@@ -563,6 +574,36 @@ function StudentsPageInner() {
                           </button>
                         )}
                       </>
+                    )}
+                    {s.status === "archived" && canEdit && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setRowError(null);
+                          try {
+                            await unwrap(
+                              api.POST(
+                                "/api/v1/students/{student_id}/unarchive",
+                                {
+                                  params: {
+                                    header: {
+                                      "Idempotency-Key":
+                                        newIdempotencyKey(),
+                                    },
+                                    path: { student_id: s.id },
+                                  },
+                                  body: { version: s.version },
+                                },
+                              ),
+                            );
+                            listQ.reload();
+                          } catch (err) {
+                            setRowError(problemMessage(err));
+                          }
+                        }}
+                      >
+                        Unarchive
+                      </button>
                     )}
                   </td>
                 </tr>

@@ -94,15 +94,112 @@
 
 | # | Area | Item | Status |
 |---|---|---|---|
-| A1 | Academic | Levels free CRUD | ☐ |
-| A2 | Global | Dates dd/mm/yyyy everywhere | ☐ |
-| A3 | Academic | "ordinal" → "Order" + helper | ☐ |
-| A4 | Academic | "Class subjects" rename + subject-picker refresh | ☐ |
-| A5 | Academic | Class subjects scoped by section of selected class | ☐ |
-| S1 | Student | dd/mm/yyyy (shared with A2) | ☐ |
-| S2 | Student | Unarchive students | ☐ |
-| S3 | Student | "Enroll student" modal — passport image + ≤20 documents (PDF/image) with per-document description | ☐ |
-| S4 | Student | Student detail page (permission-gated) with detail + links to documents | ☐ |
-| AS1 | Assessment | Create-assessment Term/Section dropdowns driven by the form's own session/class | ☐ |
+| A1 | Academic | Levels free CRUD | ☑ 2026-12-22 |
+| A2 | Global | Dates dd/mm/yyyy everywhere | ☑ 2026-12-22 |
+| A3 | Academic | "ordinal" → "Order" + helper | ☑ 2026-12-22 |
+| A4 | Academic | "Class subjects" rename + subject-picker refresh | ☑ 2026-12-22 |
+| A5 | Academic | Class subjects scoped by section of selected class | ☑ 2026-12-22 |
+| S1 | Student | dd/mm/yyyy (shared with A2) | ☑ 2026-12-22 |
+| S2 | Student | Unarchive students | ☑ 2026-12-23 |
+| S3 | Student | "Enroll student" modal — passport image + ≤20 documents (PDF/image) with per-document description | ☑ 2026-12-23 |
+| S4 | Student | Student detail page (permission-gated) with detail + links to documents | ☑ 2026-12-23 |
+| AS1 | Assessment | Create-assessment Term/Section dropdowns driven by the form's own session/class | ☑ 2026-12-22 |
 | U1 | User | Preset roles seeded + role assignment works + per-user fine-tuning | ☐ |
 | D1 | Device | Login only from registered devices (registered-devices-only) | ☐ |
+
+## Progress log
+
+### 2026-12-22 — Academic + dates + create-assessment (A1–A5, S1, AS1)
+
+Backend (`apps/api`):
+- **A1** levels CRUD: `POST/PATCH/DELETE /api/v1/educational-levels` (+ `GET` existing).
+  New `EducationalLevelCreate/Update` schemas; `updated_at` + `version` added to the
+  table for optimistic locking; delete is refused (409) while any class references
+  the level; duplicate names 409.
+- **A5** class-subjects section scope: migration `0010_user_testing_round1` adds
+  nullable `class_subjects.section_id`, replaces `UNIQUE (class_id, subject_id)`
+  with `UNIQUE NULLS NOT DISTINCT (class_id, subject_id, section_id)` and drops/
+  recreates around it (`NOT NULL DEFAULT` columns on `educational_levels` too).
+  `ClassSubjectCreate/Response` carry `section_id` (`None` = whole class).
+  The service enforces the overlap rule: a subject is offered to a class **once** —
+  a whole-class row covers every section, so a section row for an already
+  whole-class subject is 409 (and vice versa), while the same subject may be
+  offered to two different sections independently. Enrolment now freezes
+  `subject_enrolments` from the enrolment's section scope: whole-class rows always,
+  plus the section's own rows; a sectionless student gets whole-class rows only
+  (`list_class_subjects_for_section`). Semantic overlap rejection lives in the
+  service (`get_class_subject` check) — a test caught that the raw constraint
+  alone would have allowed the harmful whole-class + section duplicate.
+- Schema regen (openapi + `packages/api-client`); DB migrated to head;
+  `infra-api-1` restarted and serving the new endpoints.
+
+Web (`apps/web`):
+- **A2/S1** all date displays now go through `src/lib/date.ts` `fmtDate`/`fmtDateTime`
+  (dd/mm/yyyy, dd/mm/yyyy hh:mm 24h) — Devices (registered/last seen), Reports
+  (published), Students (DOB, both tables), Academic (session/term date ranges).
+  Date-only strings are parsed as LOCAL calendar dates so timezones never shift a
+  day. **These two functions are the first rederive-locked words in the markbook
+  dictionary** (8 + 5 recorded answers; `rdv status` shows them LOCKED).
+  4 unit tests.
+- **A3** "Ordinal" → "Order" everywhere in academic setup + helper text "Order in the
+  list — lower numbers appear first."
+- **A4** "Subjects taught in this class" renamed **"Class subjects"**; the subjects
+  query is hoisted to `AcademicPage` so adding a subject refills the "Class
+  subjects" picker immediately (no page refresh).
+- **A5** Class detail now has an "Offered to" selector (Whole class + each section);
+  assigning a subject sends `section_id`; the table shows each row's scope.
+- **AS1** create-assessment: `CreateAssessmentPanel` now owns its own
+  `useReference(sessionId, classId)` so the Term/Section dropdowns follow the
+  form's own selections (was reading the page filter's reference data). New
+  regression test `src/test/AssessmentsPage.test.tsx` pins both halves.
+
+Verification: API pytest **370/370** (365 prior + 5 new: levels CRUD ×3, section
+scope ×1, enrolment section scope ×1); ruff clean; web vitest **57/57** (55 + 2
+new AS1 tests); `tsc --noEmit` clean.
+
+### 2026-12-23 — Student items (S2 unarchive, S3 documents, S4 detail page)
+
+Backend (`apps/api`):
+- **S2** unarchive: `POST /api/v1/students/{student_id}/unarchive` mirrors
+  `archive` (same version check, `students.edit`-gated) — `repo.unarchive_student`
+  sets `status='active'`, clears `archived_at`, bumps version. Never deletes.
+- **S3** student documents: migration `0011_student_documents` adds
+  `student_documents` (id, school_id, student_id FK CASCADE, kind
+  `passport|document`, file_name, description, mime_type, size_bytes, checksum,
+  storage_key, created_at) + RLS tenant policy + the new `students.view_details`
+  permission + re-grant to every school's Super Admin role (the fixed SA role row,
+  since `authorize()` has no super-admin bypass).
+  Routes (multipart):
+  - `POST /api/v1/students/{student_id}/documents` (upload; `students.edit`):
+    `file` + `kind` + optional `description`. Service caps at **20 documents per
+    student**, **1 passport**, each file ≤ 10 MB, PDF or image only
+    (`application/octet-stream` fell back to the extension — browsers report
+    generic uploads as octet-stream). `schools/{school}/{student}/docs/{doc}{ext}`
+    append-only storage key (object stays after the row is deleted — same
+    immutability convention as published docs, spec §10).
+  - `GET .../documents` (list; `students.view_details`) — each item carries a
+    5-minute presigned `download_url`.
+  - `DELETE .../documents/{document_id}` (204; `students.edit`).
+  - **S4**: `GET /api/v1/students/{id}` moved from `students.view` to
+    `students.view_details`.
+- `python-multipart` added to `pyproject.toml` (FastAPI needs it for Form/File);
+  the dev API container was rebuilt so the mounted source can parse uploads.
+- Migration ids in the `alembic_version` table are `varchar(32)`: the new
+  migration's id was shortened to `0011_student_documents`.
+
+Web (`apps/web`):
+- **S2**: "Unarchive" button on archived roster rows / archived detail record
+  (`students.edit`).
+- **S3**: student-document panel on the detail page — kind picker (document or
+  passport), file + description, upload as multipart, list with Download links,
+  Delete (204 handled without unwrap), size labels.
+- **S4**: `/students/:studentId` `StudentDetailPage` (permission-gated on
+  `students.view_details`); roster names link there when the actor holds the
+  permission.
+
+Verification: API pytest **379/379** (370 prior + 9 new: unarchive ×3, documents
+×6); ruff clean across `src/app/people/`, migration 0011, and the new tests; web
+vitest **65/65** (57 prior + 8 new: StudentsPage ×3, StudentDetailPage ×5);
+`tsc --noEmit` clean. Dev DB upgraded to head (`0011_student_documents`);
+running API container (port 8001) rebuilt and serves the upload/list/delete
+routes.

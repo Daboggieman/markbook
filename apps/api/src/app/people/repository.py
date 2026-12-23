@@ -19,7 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import Class, Enrolment, TeacherAssignment
-from app.people.models import Guardian, Student, StudentGuardian
+from app.people.models import Guardian, Student, StudentDocument, StudentGuardian
 from app.platform.pagination import Cursor, page_window
 
 
@@ -167,6 +167,80 @@ class PeopleRepository:
         student.version += 1
         await self._s.flush()
         return student
+
+    async def unarchive_student(self, student: Student) -> Student:
+        """Reverse an archive: back to 'active', clear archived_at (round-1 S2)."""
+        student.status = "active"
+        student.archived_at = None
+        student.version += 1
+        await self._s.flush()
+        return student
+
+    # ---- student documents ---------------------------------------------------
+
+    async def create_student_document(
+        self, doc: StudentDocument
+    ) -> StudentDocument:
+        self._s.add(doc)
+        await self._s.flush()
+        return doc
+
+    async def list_student_documents(
+        self, school_id: UUID, student_id: UUID
+    ) -> list[StudentDocument]:
+        result = await self._s.execute(
+            select(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+            )
+            .order_by(StudentDocument.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def get_student_document(
+        self, school_id: UUID, document_id: UUID
+    ) -> StudentDocument | None:
+        result = await self._s.execute(
+            select(StudentDocument).where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.id == document_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def count_student_documents(
+        self, school_id: UUID, student_id: UUID
+    ) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+            )
+        )
+        return int(result.scalar_one())
+
+    async def count_student_passports(
+        self, school_id: UUID, student_id: UUID
+    ) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+                StudentDocument.kind == "passport",
+            )
+        )
+        return int(result.scalar_one())
+
+    async def delete_student_document(
+        self, doc: StudentDocument
+    ) -> None:
+        await self._s.delete(doc)
+        await self._s.flush()
 
     async def find_duplicates(
         self,

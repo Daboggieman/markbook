@@ -6,12 +6,13 @@ bypasses it once the operator has eyeballed the candidates. The looser
 0.6 threshold is what POST /students/check-duplicates reports.
 """
 
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.people import schemas
-from app.people.models import Guardian, Student, StudentGuardian
+from app.people.models import Guardian, Student, StudentDocument, StudentGuardian
 from app.people.repository import PeopleRepository
 from app.platform.errors import (
     NOT_FOUND,
@@ -24,6 +25,19 @@ from app.platform.pagination import Cursor
 
 CHECK_SIMILARITY = 0.6  # report threshold (check-duplicates endpoint)
 BLOCK_SIMILARITY = 0.85  # creation block threshold
+
+# Student uploads (round-1 S3): at most 20 documents per student, at most one
+# passport, each file ≤ 10 MB.
+MAX_DOCUMENTS_PER_STUDENT = 20
+MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+
+def document_storage_key(
+    school_id: UUID, student_id: UUID, document_id: UUID, file_name: str
+) -> str:
+    """Append-only storage key for one student document (immutability, spec §10)."""
+    suffix = Path(file_name).suffix.lower() or ""
+    return f"schools/{school_id}/students/{student_id}/docs/{document_id}{suffix}"
 
 
 class PeopleService:
@@ -168,6 +182,112 @@ class PeopleService:
                 "Student was modified by someone else; reload and retry",
             )
         return await self._repo.archive_student(student)
+
+    async def unarchive_student(self, school_id: UUID, student_id: UUID, version: int) -> Student:
+        """Reverse an archive (round-1 S2). Same version discipline as archive."""
+        student = await self._get_student_locked(school_id, student_id)
+        if student.version != version:
+            raise ProblemError(
+                VERSION_CONFLICT,
+                "Student was modified by someone else; reload and retry",
+            )
+        return await self._repo.unarchive_student(student)
+
+    # ---- student documents ---------------------------------------------------
+
+    async def upload_student_document(
+        self,
+        school_id: UUID,
+        student_id: UUID,
+        *,
+        kind: str,
+        file_name: str,
+        mime_type: str,
+        content: bytes,
+        description: str | None,
+        storage,
+    ) -> schemas.StudentDocumentUploaded:
+        """Store one student file (round-1 S3). Product cap: at most 20
+        documents per student and at most one passport image."""
+        await self.get_student(school_id, student_id)  # 404 when absent
+        if kind not in ("passport", "document"):
+            raise ProblemError(VALIDATION_ERROR, "kind must be 'passport' or 'document'")
+        if mime_type.split("/")[0] not in ("image",) and mime_type != "application/pdf":
+            raise ProblemError(
+                VALIDATION_ERROR,
+                "Only PDF or image files may be uploaded",
+            )
+        if not content:
+            raise ProblemError(VALIDATION_ERROR, "Uploaded file is empty")
+        if len(content) > MAX_DOCUMENT_BYTES:
+            raise ProblemError(
+                VALIDATION_ERROR,
+                f"File exceeds the {MAX_DOCUMENT_BYTES // (1024 * 1024)} MB upload limit",
+            )
+        total = await self._repo.count_student_documents(school_id, student_id)
+        if total >= MAX_DOCUMENTS_PER_STUDENT:
+            raise ProblemError(
+                VALIDATION_ERROR,
+                f"Maximum of {MAX_DOCUMENTS_PER_STUDENT} documents per student reached",
+            )
+        if kind == "passport":
+            if await self._repo.count_student_passports(school_id, student_id) >= 1:
+                raise ProblemError(
+                    VALIDATION_ERROR, "A passport image is already uploaded"
+                )
+
+        doc = StudentDocument(
+            school_id=school_id,
+            student_id=student_id,
+            kind=kind,
+            file_name=file_name[:255] or "document",
+            description=(description or "").strip()[:500] or None,
+            mime_type=mime_type,
+            size_bytes=len(content),
+            checksum="",
+            storage_key="",
+        )
+        # checksum + key need the id: flush to mint it, then put bytes.
+        doc = await self._repo.create_student_document(doc)
+        key = document_storage_key(school_id, student_id, doc.id, file_name)
+        doc.storage_key = key
+        doc.checksum = storage.put(key, content)
+        await self._s.flush()
+        return schemas.StudentDocumentUploaded(
+            document_id=doc.id, checksum=doc.checksum, size_bytes=doc.size_bytes
+        )
+
+    async def list_student_documents(
+        self, school_id: UUID, student_id: UUID, *, storage
+    ) -> list[schemas.StudentDocumentItem]:
+        await self.get_student(school_id, student_id)  # 404 when absent
+        docs = await self._repo.list_student_documents(school_id, student_id)
+        out = []
+        for d in docs:
+            out.append(
+                schemas.StudentDocumentItem(
+                    id=d.id,
+                    kind=d.kind,
+                    file_name=d.file_name,
+                    description=d.description,
+                    mime_type=d.mime_type,
+                    size_bytes=d.size_bytes,
+                    checksum=d.checksum,
+                    created_at=d.created_at,
+                    download_url=storage.presigned_get(d.storage_key, expires_in=300),
+                )
+            )
+        return out
+
+    async def delete_student_document(
+        self, school_id: UUID, student_id: UUID, document_id: UUID
+    ) -> None:
+        await self.get_student(school_id, student_id)  # 404 when absent
+        doc = await self._repo.get_student_document(school_id, document_id)
+        if doc is None:
+            raise ProblemError(NOT_FOUND, "Document not found", status=404)
+        await self._repo.delete_student_document(doc)
+
 
     async def check_duplicates(
         self, school_id: UUID, data: schemas.DuplicateCheckRequest

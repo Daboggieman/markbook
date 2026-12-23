@@ -34,6 +34,7 @@ class World:
     admin_token: str = ""
     teacher_token: str = ""
     session_id: UUID | None = None
+    level_id: UUID | None = None
     class_ids: list[UUID] = field(default_factory=list)
     subject_ids: list[UUID] = field(default_factory=list)
     student_ids: list[UUID] = field(default_factory=list)
@@ -180,6 +181,7 @@ async def _seed_world(maker: async_sessionmaker) -> World:
         admin_token=admin_token,
         teacher_token=teacher_token,
         session_id=session_,
+        level_id=level,
         class_ids=[class1, class2],
         subject_ids=[subject],
         student_ids=[student1, student2, student3],
@@ -506,3 +508,250 @@ class TestRbac:
     async def test_teacher_with_view_can_read(self, world) -> None:
         r = await world.client.get("/api/v1/classes", headers=world.auth(world.teacher_token))
         assert r.status_code == 200
+
+
+class TestLevelsCrud:
+    """Free create/edit/delete of levels (owner decision 2026-12-22; A1)."""
+
+    async def test_create_edit_delete_level(self, world) -> None:
+        created = await world.client.post(
+            "/api/v1/educational-levels",
+            json={"name": "Tertiary", "ordinal": 5},
+            headers=world.auth(world.admin_token),
+        )
+        assert created.status_code == 201
+        lid = created.json()["id"]
+        assert created.json()["name"] == "Tertiary"
+        assert created.json()["version"] == 1
+
+        renamed = await world.client.patch(
+            f"/api/v1/educational-levels/{lid}",
+            json={"name": "Higher", "ordinal": 6},
+            headers=world.auth(world.admin_token),
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["name"] == "Higher"
+        assert renamed.json()["ordinal"] == 6
+        assert renamed.json()["version"] == 2
+
+        # Seeded levels may be renamed too — the picker reflects it.
+        levels = await world.client.get(
+            "/api/v1/educational-levels", headers=world.auth(world.admin_token)
+        )
+        names = {lv["name"]: lv["id"] for lv in levels.json()}
+        assert names["JSS"] == str(world.level_id)
+        assert "Higher" in names
+
+        deleted = await world.client.delete(
+            f"/api/v1/educational-levels/{lid}", headers=world.auth(world.admin_token)
+        )
+        assert deleted.status_code == 204
+        after = await world.client.get(
+            "/api/v1/educational-levels", headers=world.auth(world.admin_token)
+        )
+        assert "Higher" not in [lv["name"] for lv in after.json()]
+
+    async def test_duplicate_level_name_conflicts(self, world) -> None:
+        r = await world.client.post(
+            "/api/v1/educational-levels",
+            json={"name": "JSS", "ordinal": 9},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 409
+        assert r.json()["code"] == "CONFLICT"
+
+        # Renaming onto an existing name conflicts the same way.
+        fresh = await world.client.post(
+            "/api/v1/educational-levels",
+            json={"name": "Tertiary", "ordinal": 5},
+            headers=world.auth(world.admin_token),
+        )
+        dup_rename = await world.client.patch(
+            f"/api/v1/educational-levels/{fresh.json()['id']}",
+            json={"name": "JSS", "ordinal": 5},
+            headers=world.auth(world.admin_token),
+        )
+        assert dup_rename.status_code == 409
+
+    async def test_delete_level_in_use_is_refused(self, world) -> None:
+        """Classes reference JSS, so deleting it must fail with a clear 409."""
+        r = await world.client.delete(
+            f"/api/v1/educational-levels/{world.level_id}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 409
+        assert "classes" in r.json()["detail"]
+
+
+class TestClassSubjectsSections:
+    """Sections of a class may offer different subjects (owner 2026-12-22; A5)."""
+
+    async def _section(self, world, class_id: str, name: str) -> str:
+        r = await world.client.post(
+            "/api/v1/sections",
+            json={"class_id": class_id, "name": name},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201
+        return r.json()["id"]
+
+    async def _subject(self, world, name: str) -> str:
+        r = await world.client.post(
+            "/api/v1/subjects",
+            json={"name": name},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201
+        return r.json()["id"]
+
+    async def test_section_scoped_class_subjects(self, world) -> None:
+        class_id = str(world.class_ids[0])
+        section_a = await self._section(world, class_id, "A")
+        section_b = await self._section(world, class_id, "B")
+        whole_class_subject = await self._subject(world, "Civic Ed")
+        only_a_subject = await self._subject(world, "Art")
+
+        whole = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": class_id, "subject_id": whole_class_subject},
+            headers=world.auth(world.admin_token),
+        )
+        assert whole.status_code == 201
+        assert whole.json()["section_id"] is None
+
+        for_a = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": class_id, "subject_id": only_a_subject, "section_id": section_a},
+            headers=world.auth(world.admin_token),
+        )
+        assert for_a.status_code == 201
+        assert for_a.json()["section_id"] == section_a
+
+        # Same subject twice for the SAME section → conflict.
+        dup_a = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": class_id, "subject_id": only_a_subject, "section_id": section_a},
+            headers=world.auth(world.admin_token),
+        )
+        assert dup_a.status_code == 409
+        # The same subject already offered whole-class cannot be re-offered to a section.
+        dup_covers = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": class_id, "subject_id": whole_class_subject, "section_id": section_a},
+            headers=world.auth(world.admin_token),
+        )
+        assert dup_covers.status_code == 409
+        # But offering the section-only subject to the OTHER section is fine.
+        for_b = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": class_id, "subject_id": only_a_subject, "section_id": section_b},
+            headers=world.auth(world.admin_token),
+        )
+        assert for_b.status_code == 201
+
+        # The management list returns every row with its scope.
+        listed = await world.client.get(
+            "/api/v1/class-subjects",
+            params={"class_id": class_id},
+            headers=world.auth(world.admin_token),
+        )
+        rows = listed.json()
+        whole_class_rows = {r["subject_id"] for r in rows if r["section_id"] is None}
+        assert whole_class_subject in whole_class_rows
+        # Art is offered to section A and section B (two rows), never whole-class.
+        art_scopes = {r["section_id"] for r in rows if r["subject_id"] == only_a_subject}
+        assert art_scopes == {section_a, section_b}
+        # seeded Mathematics is offered whole-class by the fixture
+
+
+class TestEnrolmentSectionScope:
+    """subject_enrolments are frozen at enrolment time from the enrolment's
+    section scope: whole-class subjects always, plus the section's own (A5)."""
+
+    async def _new_session(self, world, name: str) -> str:
+        r = await world.client.post(
+            "/api/v1/academic-sessions",
+            json={"name": name},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201
+        return r.json()["id"]
+
+    async def _subject_enrolment_count(self, world, enrolment_id: str) -> int:
+        async with world.maker() as s:
+            return int(
+                (
+                    await s.execute(
+                        text(
+                            "SELECT count(*) FROM subject_enrolments "
+                            "WHERE enrolment_id = :e"
+                        ),
+                        {"e": enrolment_id},
+                    )
+                ).scalar()
+            )
+
+    async def test_section_student_gets_section_subjects(self, world) -> None:
+        class_id = str(world.class_ids[0])
+        section_a = await world.client.post(
+            "/api/v1/sections",
+            json={"class_id": class_id, "name": "A"},
+            headers=world.auth(world.admin_token),
+        )
+        section_a_id = section_a.json()["id"]
+
+        whole_subject = await self._subject(world, "Civic Ed")
+        a_only_subject = await self._subject(world, "Art")
+
+        for payload in (
+            {"class_id": class_id, "subject_id": whole_subject},
+            {
+                "class_id": class_id,
+                "subject_id": a_only_subject,
+                "section_id": section_a_id,
+            },
+        ):
+            r = await world.client.post(
+                "/api/v1/class-subjects",
+                json=payload,
+                headers=world.auth(world.admin_token),
+            )
+            assert r.status_code == 201
+
+        sid = await self._new_session(world, "2027/2028")
+        in_a = await world.client.post(
+            "/api/v1/enrolments",
+            json={
+                "student_id": str(world.student_ids[0]),
+                "session_id": sid,
+                "class_id": class_id,
+                "section_id": section_a_id,
+            },
+            headers=world.auth(world.admin_token),
+        )
+        assert in_a.status_code == 201
+        # whole-class (seeded Mathematics) + Civic Ed + Art = 3
+        assert await self._subject_enrolment_count(world, in_a.json()["id"]) == 3
+
+        sid2 = await self._new_session(world, "2028/2029")
+        no_section = await world.client.post(
+            "/api/v1/enrolments",
+            json={
+                "student_id": str(world.student_ids[1]),
+                "session_id": sid2,
+                "class_id": class_id,
+            },
+            headers=world.auth(world.admin_token),
+        )
+        assert no_section.status_code == 201
+        # whole-class only: seeded Mathematics + Civic Ed, NOT Art
+        assert await self._subject_enrolment_count(world, no_section.json()["id"]) == 2
+
+    async def _subject(self, world, name: str) -> str:
+        r = await world.client.post(
+            "/api/v1/subjects",
+            json={"name": name},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201
+        return r.json()["id"]

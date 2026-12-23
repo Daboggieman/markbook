@@ -184,6 +184,18 @@ class AcademicRepository:
         await self._s.flush()
         return class_subject
 
+    async def get_class_subject(
+        self, class_id: UUID, subject_id: UUID
+    ) -> ClassSubject | None:
+        """Any row for (class, subject) — whole-class or any section. Used to
+        keep the whole-class vs section offer set overlap-free."""
+        result = await self._s.execute(
+            select(ClassSubject).where(
+                ClassSubject.class_id == class_id, ClassSubject.subject_id == subject_id
+            )
+        )
+        return result.scalars().first()
+
     async def list_class_subjects(self, class_id: UUID) -> list[ClassSubject]:
         """Every subject row for the class — whole-class plus each section's
         own rows. This is the management view; the section filter belongs to
