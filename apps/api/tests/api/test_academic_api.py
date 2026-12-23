@@ -755,3 +755,106 @@ class TestEnrolmentSectionScope:
         )
         assert r.status_code == 201
         return r.json()["id"]
+
+class TestEnrolmentGate:
+    """U1: POST /enrolments is OR(academic.manage, enrolments.create) — a
+    Registrar holding only the dedicated code can enrol without the academic
+    management bundle."""
+
+    async def test_registrar_with_enrolments_create_can_enrol(
+        self, migrated_url: str, monkeypatch
+    ) -> None:
+        engine = create_async_engine(migrated_url)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        monkeypatch.setattr(platform_db, "_sessionmaker", maker)
+
+        school, registrar, none_user = uuid4(), uuid4(), uuid4()
+        reg_role, session_, class_, student, level = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        queries: list[tuple[str, dict]] = [
+            ("INSERT INTO schools (id, name) VALUES (:i, :n)", {"i": school, "n": "Gate school"}),
+            (
+                "INSERT INTO users (id, school_id, email, username, password_hash, "
+                "is_super_admin, status, token_version, failed_login_count) "
+                "VALUES (:i, :s, :e, :u, 'x', false, 'active', 1, 0)",
+                {"i": registrar, "s": school, "e": "reg@gate.local", "u": "reg"},
+            ),
+            (
+                "INSERT INTO users (id, school_id, email, username, password_hash, "
+                "is_super_admin, status, token_version, failed_login_count) "
+                "VALUES (:i, :s, :e, :u, 'x', false, 'active', 1, 0)",
+                {
+                    "i": none_user, "s": school,
+                    "e": "n@gate.local", "u": "nobody",
+                },
+            ),
+            (
+                "INSERT INTO roles (id, school_id, name) VALUES (:i, :s, :n)",
+                {"i": reg_role, "s": school, "n": "Registrar"},
+            ),
+            (
+                "INSERT INTO role_permissions (role_id, permission_code, scope_type) "
+                "VALUES (:r, 'enrolments.create', 'school')",
+                {"r": reg_role},
+            ),
+            (
+                "INSERT INTO user_roles (user_id, role_id, school_id, granted_by) "
+                "VALUES (:u, :r, :s, NULL)",
+                {"u": registrar, "r": reg_role, "s": school},
+            ),
+            (
+                "INSERT INTO academic_sessions (id, school_id, name) VALUES (:i, :s, :n)",
+                {"i": session_, "s": school, "n": "2026/2027"},
+            ),
+            (
+                "INSERT INTO educational_levels (id, school_id, name, ordinal) "
+                "VALUES (:i, :s, :n, 1)",
+                {"i": level, "s": school, "n": "GateX"},
+            ),
+            (
+                "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                "VALUES (:i, :s, :l, :n, 1)",
+                {"i": class_, "s": school, "l": level, "n": "Gate Class"},
+            ),
+            (
+                "INSERT INTO students (id, school_id, first_name, last_name, status) "
+                "VALUES (:i, :s, :a, :b, 'active')",
+                {"i": student, "s": school, "a": "Ada", "b": "Gate"},
+            ),
+        ]
+        async with maker() as s:
+            for sql, params in queries:
+                await s.execute(text(sql), params)
+            await s.commit()
+
+        async with AsyncClient(
+            transport=ASGITransport(
+                app=__import__("app.main", fromlist=["create_app"]).create_app()
+            ),
+            base_url="http://test",
+        ) as c:
+            reg_token, _ = create_access_token(
+                user_id=registrar, school_id=school, token_version=1, session_id=uuid4()
+            )
+            none_token, _ = create_access_token(
+                user_id=none_user, school_id=school, token_version=1, session_id=uuid4()
+            )
+            payload = {
+                "student_id": str(student),
+                "session_id": str(session_),
+                "class_id": str(class_),
+            }
+            # Registrar with only enrolments.create → allowed
+            r = await c.post(
+                "/api/v1/enrolments",
+                json=payload,
+                headers={"Authorization": f"Bearer {reg_token}", "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 201, r.text
+            # A user holding neither permission → 403, not a surprise 500
+            r = await c.post(
+                "/api/v1/enrolments",
+                json=payload,
+                headers={"Authorization": f"Bearer {none_token}", "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 403, r.text
+        await engine.dispose()

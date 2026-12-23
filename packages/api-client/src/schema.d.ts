@@ -288,6 +288,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles/{role_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Role
+         * @description Delete a custom role. Super-admin and preset roles are protected; a
+         *     role still held by users is deleted with its grants (the users keep the
+         *     role's current permissions until the next token refresh re-reads them).
+         */
+        delete: operations["delete_role_api_v1_roles__role_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Role
+         * @description Rename a role and/or set its description. Preset roles may be renamed
+         *     too (the labels are a starting point, not a cage). Super-admin roles keep
+         *     their name — the "Super Admin" marker is load-bearing in several places.
+         */
+        patch: operations["update_role_api_v1_roles__role_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/roles/{role_id}/permissions/{permission_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Role Permission
+         * @description Detach one permission from a role (the counterpart of the assign
+         *     route). A role may end up with no grants — that is a valid view-only
+         *     role; the UI still shows it.
+         */
+        delete: operations["remove_role_permission_api_v1_roles__role_id__permissions__permission_code__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permissions": {
         parameters: {
             query?: never;
@@ -701,7 +751,8 @@ export interface paths {
          * Create Enrolment
          * @description Enrol a student: creates the enrolment and one subject_enrolment per
          *     class subject (spec §6.3). One live enrolment per student per session —
-         *     a second returns 409.
+         *     a second returns 409. Gate is OR: a Registrar holding `enrolments.create`
+         *     may enrol without the full academic-management bundle.
          */
         post: operations["create_enrolment_api_v1_enrolments_post"];
         delete?: never;
@@ -1602,7 +1653,10 @@ export interface components {
         Body_upload_student_document_api_v1_students__student_id__documents_post: {
             /** Kind */
             kind: string;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Description */
             description?: string | null;
@@ -2565,6 +2619,8 @@ export interface components {
             name: string;
             /** Is Super Admin */
             is_super_admin: boolean;
+            /** Is Preset */
+            is_preset: boolean;
             /** Description */
             description: string | null;
             /**
@@ -2572,6 +2628,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** RoleUpdate */
+        RoleUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
         };
         /** RoleWithPermissions */
         RoleWithPermissions: {
@@ -2589,6 +2652,8 @@ export interface components {
             name: string;
             /** Is Super Admin */
             is_super_admin: boolean;
+            /** Is Preset */
+            is_preset: boolean;
             /** Description */
             description: string | null;
             /**
@@ -3928,6 +3993,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoleWithPermissions"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_role_api_v1_roles__role_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_role_api_v1_roles__role_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_role_permission_api_v1_roles__role_id__permissions__permission_code__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+                permission_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -7,6 +7,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { RolesPage } from "./pages/RolesPage";
 import { ScoreSheetPage } from "./pages/ScoreSheetPage";
 import { ShellPage } from "./pages/ShellPage";
 import { StudentDetailPage } from "./pages/StudentDetailPage";
@@ -41,6 +42,7 @@ export function AppRoutes() {
           <Route path="assessments" element={<AssessmentsPage />} />
           <Route path="assessments/:assessmentId/sheet" element={<ScoreSheetPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="roles" element={<RolesPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="devices" element={<DevicesPage />} />
         </Route>

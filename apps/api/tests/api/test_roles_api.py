@@ -8,7 +8,7 @@ matrix (401 without a token, 403 without the permission, 422 unknown codes,
 403 super-admin escalation).
 """
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -220,4 +220,344 @@ class TestRolesLifecycle:
                 json={"role_id": str(sa_role)},
             )
             assert r.status_code == 403, r.text
+        await engine.dispose()
+
+
+
+PRESET_ROLE_SQL = (
+    "INSERT INTO roles (id, school_id, name, is_super_admin, is_preset, description) "
+    "VALUES (:i, :s, :n, :sa, true, :d)"
+)
+
+
+class TestRoleReshaping:
+    """U1 additions: rename, remove a permission, delete a role — plus the
+    preset roles the migration seeds, which are protected from deletion."""
+
+    async def test_payload_carries_is_preset(self, migrated_url: str, monkeypatch) -> None:
+        """Every role response exposes is_preset so the UI can badge presets."""
+        app, engine = _authed_app(monkeypatch, migrated_url)
+        school, admin, role = uuid4(), uuid4(), uuid4()
+        await _seed(
+            migrated_url,
+            [
+                (
+                    "INSERT INTO schools (id, name) VALUES (:i, :n) ON CONFLICT (id) DO NOTHING",
+                    {"i": school, "n": "RolesPresetFlag"},
+                ),
+                (
+                    USER_SQL,
+                    {
+                        "id": admin,
+                        "s": school,
+                        "email": "p@roles.local",
+                        "u": "p_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+                (ROLE_SQL, {"i": role, "s": school, "n": "Plain", "sa": False}),
+                (GRANT_SQL, {"r": role, "p": "roles.view", "sc": "school"}),
+                (USER_ROLE_SQL, {"u": admin, "r": role, "s": school}),
+            ],
+        )
+        token, _ = create_access_token(
+            user_id=admin, school_id=school, token_version=1, session_id=uuid4()
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.get("/api/v1/roles", headers=headers)
+            assert r.status_code == 200, r.text
+            plain = next(x for x in r.json() if x["name"] == "Plain")
+            assert plain["is_preset"] is False
+        await engine.dispose()
+
+    async def test_rename_permission_remove_delete_lifecycle(
+        self, migrated_url: str, monkeypatch
+    ) -> None:
+        app, engine = _authed_app(monkeypatch, migrated_url)
+        school, admin, role = uuid4(), uuid4(), uuid4()
+        await _seed(
+            migrated_url,
+            [
+                (
+                    "INSERT INTO schools (id, name) VALUES (:i, :n) ON CONFLICT (id) DO NOTHING",
+                    {"i": school, "n": "RolesReshape"},
+                ),
+                (
+                    USER_SQL,
+                    {
+                        "id": admin,
+                        "s": school,
+                        "email": "r@roles.local",
+                        "u": "r_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+                (ROLE_SQL, {"i": role, "s": school, "n": "Clerk", "sa": False}),
+                (GRANT_SQL, {"r": role, "p": "roles.view", "sc": "school"}),
+                (GRANT_SQL, {"r": role, "p": "roles.manage", "sc": "school"}),
+                (GRANT_SQL, {"r": role, "p": "roles.delete", "sc": "school"}),
+                (GRANT_SQL, {"r": role, "p": "permissions.view", "sc": "school"}),
+                (GRANT_SQL, {"r": role, "p": "users.view", "sc": "school"}),
+                (GRANT_SQL, {"r": role, "p": "users.edit", "sc": "school"}),
+                (USER_ROLE_SQL, {"u": admin, "r": role, "s": school}),
+            ],
+        )
+        token, _ = create_access_token(
+            user_id=admin, school_id=school, token_version=1, session_id=uuid4()
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            # create a custom role with two grants
+            r = await c.post(
+                "/api/v1/roles",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+                json={
+                    "name": "Temp",
+                    "permission_ids": [["students.view", "school"], ["reports.view", "school"]],
+                },
+            )
+            assert r.status_code == 201, r.text
+            temp = r.json()
+            assert sorted(p["code"] for p in temp["permissions"]) == [
+                "reports.view", "students.view"
+            ]
+
+            # rename + describe
+            r = await c.patch(
+                f"/api/v1/roles/{temp['id']}",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+                json={"name": "Temp-Renamed", "description": "now it has a purpose"},
+            )
+            assert r.status_code == 200, r.text
+            assert r.json()["name"] == "Temp-Renamed"
+            assert r.json()["description"] == "now it has a purpose"
+
+            # duplicate name → 409
+            r = await c.patch(
+                f"/api/v1/roles/{temp['id']}",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+                json={"name": "Clerk"},
+            )
+            assert r.status_code == 409, r.text
+
+            # remove one permission
+            r = await c.delete(
+                f"/api/v1/roles/{temp['id']}/permissions/students.view",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 204, r.text
+            r = await c.get("/api/v1/roles", headers=headers)
+            renamed = next(x for x in r.json() if x["name"] == "Temp-Renamed")
+            assert sorted(p["code"] for p in renamed["permissions"]) == ["reports.view"]
+
+            # delete the (now custom, non-preset) role
+            r = await c.delete(
+                f"/api/v1/roles/{temp['id']}",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 204, r.text
+            r = await c.get("/api/v1/roles", headers=headers)
+            assert not any(x["id"] == temp["id"] for x in r.json())
+        await engine.dispose()
+
+    async def test_preset_and_super_admin_are_protected_from_delete(
+        self, migrated_url: str, monkeypatch
+    ) -> None:
+        app, engine = _authed_app(monkeypatch, migrated_url)
+        school, admin, minion, viewer, preset, sa_role = (
+            uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        )
+        await _seed(
+            migrated_url,
+            [
+                (
+                    "INSERT INTO schools (id, name) VALUES (:i, :n) ON CONFLICT (id) DO NOTHING",
+                    {"i": school, "n": "RolesProtect"},
+                ),
+                (
+                    USER_SQL,
+                    {
+                        "id": admin,
+                        "s": school,
+                        "email": "k@roles.local",
+                        "u": "k_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+                (
+                    USER_SQL,
+                    {
+                        "id": minion,
+                        "s": school,
+                        "email": "m@roles.local",
+                        "u": "m_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+                (ROLE_SQL, {"i": viewer, "s": school, "n": "Viewer", "sa": False}),
+                (GRANT_SQL, {"r": viewer, "p": "roles.view", "sc": "school"}),
+                (USER_ROLE_SQL, {"u": minion, "r": viewer, "s": school}),
+                (
+                    PRESET_ROLE_SQL,
+                    {
+                        "i": preset, "s": school, "n": "Bursar Mk II",
+                        "sa": False, "d": "custom-ish preset",
+                    },
+                ),
+                (ROLE_SQL, {"i": sa_role, "s": school, "n": "Top Dog", "sa": True}),
+                (GRANT_SQL, {"r": preset, "p": "roles.view", "sc": "school"}),
+                (GRANT_SQL, {"r": preset, "p": "roles.manage", "sc": "school"}),
+                (GRANT_SQL, {"r": preset, "p": "roles.delete", "sc": "school"}),
+                (GRANT_SQL, {"r": preset, "p": "users.view", "sc": "school"}),
+                (GRANT_SQL, {"r": preset, "p": "users.edit", "sc": "school"}),
+                (USER_ROLE_SQL, {"u": admin, "r": preset, "s": school}),
+            ],
+        )
+        token, _ = create_access_token(
+            user_id=admin, school_id=school, token_version=1, session_id=uuid4()
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.delete(
+                f"/api/v1/roles/{preset}", headers={**headers, "Idempotency-Key": str(uuid4())}
+            )
+            assert r.status_code == 422, r.text
+            r = await c.delete(
+                f"/api/v1/roles/{sa_role}", headers={**headers, "Idempotency-Key": str(uuid4())}
+            )
+            assert r.status_code == 422, r.text
+
+            # a user without roles.delete → 403 (and the gate fires before
+            # any role lookup, so even a nonexistent role is safe to probe)
+            minion_token, _ = create_access_token(
+                user_id=minion, school_id=school, token_version=1, session_id=uuid4()
+            )
+            r = await c.delete(
+                f"/api/v1/roles/{uuid4()}",
+                headers={
+                    "Authorization": f"Bearer {minion_token}",
+                    "Idempotency-Key": str(uuid4()),
+                },
+            )
+            assert r.status_code == 403, r.text
+        await engine.dispose()
+
+
+class TestPresetSeeding:
+    """The U1 migration seeds the four preset roles into the school that
+    exists at migration time (the seed school), each with its bundle."""
+
+    async def test_seed_school_gets_presets_with_bundles(self, migrated_url: str) -> None:
+        seed_school = UUID("00000000-0000-7000-8000-000000000001")
+        engine = create_async_engine(migrated_url)
+        async with engine.begin() as conn:
+            # all four presets exist, marked preset, with grants
+            rows = (
+                await conn.execute(
+                    text(
+                        "SELECT r.name, r.is_preset, r.is_super_admin, count(rp.permission_code) "
+                        "FROM roles r LEFT JOIN role_permissions rp ON rp.role_id = r.id "
+                        "WHERE r.school_id = :s GROUP BY r.id ORDER BY r.name"
+                    ).bindparams(s=seed_school)
+                )
+            ).all()
+            by_name = {name: (preset, sa, n) for name, preset, sa, n in rows}
+            assert set(by_name) >= {"Administrator", "Teacher", "Registrar", "Examiner"}
+            for name, (_p, _sa, n) in by_name.items():
+                if name != "Super Admin":
+                    assert n > 0, f"{name} has no grants"
+
+            registrar = (
+                await conn.execute(
+                    text(
+                        "SELECT rp.permission_code FROM roles r "
+                        "JOIN role_permissions rp ON rp.role_id = r.id "
+                        "WHERE r.school_id = :s AND r.name = 'Registrar'"
+                    ).bindparams(s=seed_school)
+                )
+            ).scalars().all()
+            assert "enrolments.create" in registrar
+
+            teacher = (
+                await conn.execute(
+                    text(
+                        "SELECT rp.permission_code FROM roles r "
+                        "JOIN role_permissions rp ON rp.role_id = r.id "
+                        "WHERE r.school_id = :s AND r.name = 'Teacher'"
+                    ).bindparams(s=seed_school)
+                )
+            ).scalars().all()
+            assert "scores.enter" in teacher
+            assert "results.publish" not in teacher
+        await engine.dispose()
+
+    async def test_new_roles_can_be_granted(self, migrated_url: str, monkeypatch) -> None:
+        """The seeded presets are plain roles: a super-admin can assign one to
+        a user and the user's effective permissions follow the bundle."""
+        seed_school = UUID("00000000-0000-7000-8000-000000000001")
+        app, engine = _authed_app(monkeypatch, migrated_url)
+        sa, teacher = uuid4(), uuid4()
+        # The seed school's Super Admin role (fixed id from migration 0002);
+        # SA power flows THROUGH the role, so the actor must hold it.
+        sa_role = UUID("00000000-0000-7000-8000-000000001001")
+        await _seed(
+            migrated_url,
+            [
+                (
+                    USER_SQL,
+                    {
+                        "id": sa,
+                        "s": seed_school,
+                        "email": "sa@roles.local",
+                        "u": "sa_user",
+                        "pw": "x",
+                        "sa": True,
+                    },
+                ),
+                (USER_ROLE_SQL, {"u": sa, "r": sa_role, "s": seed_school}),
+                (
+                    USER_SQL,
+                    {
+                        "id": teacher,
+                        "s": seed_school,
+                        "email": "t@roles.local",
+                        "u": "t_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+            ],
+        )
+        sa_token, _ = create_access_token(
+            user_id=sa, school_id=seed_school, token_version=1, session_id=uuid4()
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            r = await c.get("/api/v1/roles", headers={"Authorization": f"Bearer {sa_token}"})
+            assert r.status_code == 200, r.text
+            teacher_role = next(x for x in r.json() if x["name"] == "Teacher")
+            assert teacher_role["is_preset"] is True
+
+            r = await c.post(
+                f"/api/v1/users/{teacher}/roles",
+                headers={"Authorization": f"Bearer {sa_token}", "Idempotency-Key": str(uuid4())},
+                json={"role_id": teacher_role["id"]},
+            )
+            assert r.status_code == 200, r.text
+
+            teacher_token, _ = create_access_token(
+                user_id=teacher, school_id=seed_school, token_version=1, session_id=uuid4()
+            )
+            r = await c.get(
+                "/api/v1/auth/users/me", headers={"Authorization": f"Bearer {teacher_token}"}
+            )
+            assert r.status_code == 200, r.text
+            codes = {p["code"] for p in r.json()["effective_permissions"]}
+            assert {"students.view", "scores.enter", "reports.view"} <= codes
+            assert "results.publish" not in codes
         await engine.dispose()
