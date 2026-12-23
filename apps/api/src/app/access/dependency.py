@@ -184,6 +184,39 @@ async def _authenticate(request: Request) -> Actor:
     )
 
 
+def require_any(
+    *permissions: str,
+) -> Callable[[Request], Awaitable[Actor]]:
+    """As require(), but grants ANY of the permissions (OR semantics).
+
+    Used where the same action used to demand one coarse code and a finer
+    code is now also intended to allow it — e.g. creating an enrolment used
+    to be `academic.manage` only; a Registrar holding the dedicated
+    `enrolments.create` should pass without the academic-management bundle.
+    The check is scope-agnostic (these are school-scope codes); a caller that
+    needs resource-level scoping should use `require` per permission instead.
+    """
+
+    async def dependency(request: Request) -> Actor:
+        actor = await _authenticate(request)
+        maker = get_sessionmaker()
+        async with maker() as session:
+            async with session.begin():
+                await set_tenant_context(session, str(actor.school_id))
+                grants = await _load_grants(session, actor.user_id)
+        codes = {code for code, _scope in grants}
+        granted = [p for p in permissions if p in codes]
+        if not granted:
+            raise ProblemError(
+                PERMISSION_DENIED,
+                f"Missing one of: {', '.join(permissions)}",
+                status=403,
+            )
+        return actor
+
+    return dependency
+
+
 def require_with_scope(
     permission: str,
 ) -> Callable[[Request], Awaitable[tuple[Actor, str]]]:

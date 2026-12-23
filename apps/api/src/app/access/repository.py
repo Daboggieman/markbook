@@ -150,3 +150,45 @@ class AccessRepository:
         )
         await self._s.flush()
         return bool(result.rowcount)
+
+    # ---- role reshaping (U1: rename / permissions / delete) ---------------
+
+    async def rename_role(self, role_id: UUID, *, name: str, description: str | None) -> Role:
+        """Rename a role (and its description). The duplicate-name check is the
+        caller's — it runs before we get here."""
+        role = cast(Role, await self.role_by_id(role_id))
+        role.name = name
+        role.description = description
+        await self._s.flush()
+        return role
+
+    async def remove_permission_from_role(self, role_id: UUID, permission_code: str) -> bool:
+        """Detach one grant from a role; True when a row was removed."""
+        result = cast(
+            CursorResult,
+            await self._s.execute(
+                delete(RolePermission).where(
+                    RolePermission.role_id == role_id,
+                    RolePermission.permission_code == permission_code,
+                )
+            ),
+        )
+        await self._s.flush()
+        return bool(result.rowcount)
+
+    async def grant_count_for_role(self, role_id: UUID) -> int:
+        result = await self._s.execute(
+            select(RolePermission.permission_code).where(RolePermission.role_id == role_id)
+        )
+        return len(result.scalars().all())
+
+    async def delete_role(self, role_id: UUID) -> bool:
+        """Delete a role. The caller refuses on super-admin/preset/last-role
+        conditions before calling. Cascade removes its permission grants; any
+        user_roles junctions cascade too."""
+        result = cast(
+            CursorResult,
+            await self._s.execute(delete(Role).where(Role.id == role_id)),
+        )
+        await self._s.flush()
+        return bool(result.rowcount)

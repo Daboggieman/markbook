@@ -25,6 +25,7 @@ class RoleResponse(BaseModel):
     school_id: UUID
     name: str
     is_super_admin: bool
+    is_preset: bool
     description: str | None
     created_at: datetime
 

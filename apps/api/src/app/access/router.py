@@ -129,6 +129,84 @@ async def assign_role_permissions(
     return _with_permissions(role, grants)
 
 
+@router.patch(
+    "/roles/{role_id}",
+    response_model=schemas.RoleResponse,
+    dependencies=[Depends(require("roles.manage"))],
+)
+async def update_role(
+    role_id: UUID,
+    body: schemas.RoleUpdate,
+    actor: Actor = Depends(require("roles.manage")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> schemas.RoleResponse:
+    """Rename a role and/or set its description. Preset roles may be renamed
+    too (the labels are a starting point, not a cage). Super-admin roles keep
+    their name — the "Super Admin" marker is load-bearing in several places."""
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(
+            VALIDATION_ERROR, "The Super Admin role cannot be renamed", status=422
+        )
+    name = body.name or role.name
+    existing = await repo.roles_for_school(actor.school_id)
+    if any(r.id != role_id and r.name == name for r in existing):
+        raise ProblemError(VALIDATION_ERROR, f"A role named '{name}' already exists", status=409)
+    role = await repo.rename_role(
+        role_id,
+        name=name,
+        description=body.description if body.description is not None else role.description,
+    )
+    return schemas.RoleResponse.model_validate(role)
+
+
+@router.delete(
+    "/roles/{role_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require("roles.delete"))],
+)
+async def delete_role(
+    role_id: UUID,
+    actor: Actor = Depends(require("roles.delete")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> None:
+    """Delete a custom role. Super-admin and preset roles are protected; a
+    role still held by users is deleted with its grants (the users keep the
+    role's current permissions until the next token refresh re-reads them).
+    """
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(VALIDATION_ERROR, "The Super Admin role cannot be deleted", status=422)
+    if role.is_preset:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "Preset roles cannot be deleted; create a duplicate and assign it instead",
+            status=422,
+        )
+    await repo.delete_role(role_id)
+
+
+@router.delete(
+    "/roles/{role_id}/permissions/{permission_code}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require("roles.manage"))],
+)
+async def remove_role_permission(
+    role_id: UUID,
+    permission_code: str,
+    actor: Actor = Depends(require("roles.manage")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> None:
+    """Detach one permission from a role (the counterpart of the assign
+    route). A role may end up with no grants — that is a valid view-only
+    role; the UI still shows it."""
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    await repo.remove_permission_from_role(role.id, permission_code)
+
+
 # ---------------------------------------------------------------------------
 # Permission catalogue
 # ---------------------------------------------------------------------------

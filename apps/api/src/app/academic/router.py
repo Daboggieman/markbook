@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.academic import schemas
 from app.academic.service import AcademicService
-from app.access.dependency import get_actor_db, require
+from app.access.dependency import get_actor_db, require, require_any
 from app.access.service import Actor
 from app.platform.idempotency import require_idempotency_key
 
@@ -246,12 +246,13 @@ async def create_class_subject(
 async def create_enrolment(
     body: schemas.EnrolmentCreate,
     _key: str = Depends(require_idempotency_key),
-    actor: Actor = Depends(require("academic.manage")),
+    actor: Actor = Depends(require_any("academic.manage", "enrolments.create")),
     session=Depends(get_actor_db),
 ) -> schemas.EnrolmentResponse:
     """Enrol a student: creates the enrolment and one subject_enrolment per
     class subject (spec §6.3). One live enrolment per student per session —
-    a second returns 409."""
+    a second returns 409. Gate is OR: a Registrar holding `enrolments.create`
+    may enrol without the full academic-management bundle."""
     service = AcademicService(session)
     row = await service.enrol_student(actor.school_id, body)
     await session.commit()

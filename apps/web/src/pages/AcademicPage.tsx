@@ -335,11 +335,10 @@ function LevelsAndClassesPanel({
                     onClick={async () => {
                       if (!window.confirm(`Delete level "${l.name}"? Classes under it must be removed first.`)) return;
                       try {
-                        await unwrap(
-                          api.DELETE("/api/v1/educational-levels/{level_id}", {
-                            params: { path: { level_id: l.id } },
-                          }),
-                        );
+                        // 204: no body — unwrap() would throw EMPTY on success.
+                        await api.DELETE("/api/v1/educational-levels/{level_id}", {
+                          params: { path: { level_id: l.id } },
+                        });
                         if (levelId === l.id) setLevelId(null);
                         levelsQ.reload();
                       } catch (err) {

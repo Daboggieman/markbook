@@ -29,6 +29,9 @@ class Role(Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Preset roles (Administrator/Teacher/Registrar/Examiner, seeded per school
+    # by migration 0012) — UI labels them and they may not be deleted.
+    is_preset: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     description: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
