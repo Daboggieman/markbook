@@ -308,10 +308,13 @@ class TestSchemas:
             school_id=uuid4(),
             name="Admin",
             is_super_admin=False,
+            is_preset=False,
             description=None,
             created_at=datetime.now(UTC),
         )
-        assert RoleResponse.model_validate(ns).name == "Admin"
+        role = RoleResponse.model_validate(ns)
+        assert role.name == "Admin"
+        assert role.is_preset is False
 
     def test_user_profile_nests_permissions(self) -> None:
         ns = SimpleNamespace(
@@ -330,6 +333,7 @@ class TestSchemas:
                         school_id=ns.school_id,
                         name="Teacher",
                         is_super_admin=False,
+                        is_preset=False,
                         description=None,
                         created_at=datetime.now(UTC),
                     ).model_dump(),

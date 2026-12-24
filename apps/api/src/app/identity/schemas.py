@@ -17,6 +17,11 @@ class LoginRequest(BaseModel):
     password: Annotated[str, Field(min_length=1)]
     device_label: str | None = None
     device_platform: str | None = None
+    # Round-1 D1: the client's stable per-browser identity. The login gate
+    # requires it — a registered device may sign in, the first login under a
+    # school with no active devices registers this identity, and any other
+    # identity is rejected until approved in Devices.
+    device_id: str | None = Field(default=None, max_length=64)
 
 
 class LoginResponse(BaseModel):

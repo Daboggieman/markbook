@@ -36,6 +36,10 @@ class DeviceListItem(BaseModel):
     registered_at: datetime
     last_seen_at: datetime | None
     revoked_at: datetime | None
+    # Round-1 D1: login-gate browsers carry an identity; `pending_approval`
+    # marks a rejected login awaiting an administrator's approval.
+    identity: str | None = None
+    pending_approval: bool = False
 
 
 # ---------------------------------------------------------------------------

@@ -120,5 +120,12 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     device_key: Mapped[bytes | None] = mapped_column(BYTEA, nullable=True)
+    # Login-gate identity (round-1 D1): the client's stable browser UUID.
+    # Sync devices keep this NULL; login-gated devices carry it (unique
+    # per school). A device can be registered as either, never both.
+    identity: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pending_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
 
     user: Mapped["User"] = relationship("User", back_populates="devices", lazy="noload")

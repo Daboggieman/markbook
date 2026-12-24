@@ -32,6 +32,7 @@ from app.platform.errors import (
     ACCOUNT_LOCKED,
     ACCOUNT_NOT_ACTIVE,
     CONFLICT,
+    DEVICE_NOT_REGISTERED,
     INVALID_CREDENTIALS,
     INVALID_REFRESH,
     MFA_REQUIRED,
@@ -116,6 +117,7 @@ class IdentityService:
         user_agent: str | None = None,
         device_label: str | None = None,
         device_platform: str | None = None,
+        device_id: str | None = None,
     ) -> tuple[LoginResponse, Session]:
         """Authenticate and create a session. Raises ProblemError on failure."""
         from app.platform.throttling import check_login_throttle, record_login_failure
@@ -151,6 +153,53 @@ class IdentityService:
             raise ProblemError(ACCOUNT_LOCKED, "Too many failed logins", status=423)
 
         await self._repo.reset_failed_logins(user.id)
+
+        # Round-1 D1 — login from registered devices only.
+        #
+        # A registered (non-revoked) identity signs in; the FIRST login under
+        # a school with no active devices registers its browser (the owner's
+        # bootstrap ruling); any other identity is rejected and recorded as a
+        # pending device for an administrator to approve in Devices. The gate
+        # runs after credential checks (so it never leaks whether an email
+        # exists) and before any session is created (a rejected device gets
+        # nothing to hold).
+        identity = (device_id or "").strip() or None
+        if identity is not None:
+            known = await self._repo.get_device_by_identity(user.school_id, identity)
+            active = known is not None and known.revoked_at is None and not known.pending_approval
+            if active:
+                await self._repo.touch_device(known)
+            else:
+                fresh_school = not await self._repo.any_active_device(user.school_id)
+                if fresh_school:
+                    # Bootstrap: first login under a school with no active
+                    # devices registers this browser as a device.
+                    await self._repo.create_device(
+                        Device(
+                            user_id=user.id,
+                            school_id=user.school_id,
+                            identity=identity,
+                            platform=device_platform,
+                            label="First login device",
+                        )
+                    )
+                else:
+                    await self._repo.create_pending_device(
+                        user.school_id, user.id, identity
+                    )
+                    raise ProblemError(
+                        DEVICE_NOT_REGISTERED,
+                        "This device is not registered for this school. Sign in "
+                        "from a registered device, or have an administrator "
+                        "approve it under Devices.",
+                        status=403,
+                    )
+        else:
+            raise ProblemError(
+                DEVICE_NOT_REGISTERED,
+                "Device identity missing; sign in from a registered device.",
+                status=403,
+            )
 
         refresh_token = generate_refresh_token()
         session = Session(
@@ -477,12 +526,21 @@ class IdentityService:
     async def list_devices(
         self,
         *,
-        user_id: uuid.UUID,
+        user_id: uuid.UUID | None,
         school_id: uuid.UUID,
         page_size: int = 50,
         cursor: Cursor | None = None,
         backward: bool = False,
     ) -> tuple[list[Device], int, int, str | None, str | None]:
+        """A user's own registered devices, or — when user_id is None — every
+        device in the school (the administrator's view)."""
+        if user_id is None:
+            return await self._repo.list_school_devices(
+                school_id=school_id,
+                page_size=page_size,
+                cursor=cursor,
+                backward=backward,
+            )
         return await self._repo.list_devices(
             user_id=user_id,
             school_id=school_id,
@@ -491,13 +549,32 @@ class IdentityService:
             backward=backward,
         )
 
+    async def approve_device(
+        self, *, school_id: uuid.UUID, device_id: uuid.UUID
+    ) -> bool:
+        """Approve a pending login device (round-1 D1, `devices.manage`). The
+        approved browser may sign in from its next attempt."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id:
+            return False
+        return await self._repo.approve_device(device_id)
+
     async def revoke_device(
-        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        device_id: uuid.UUID,
+        is_manager: bool = False,
     ) -> bool:
         """Revoke a device (spec §13.1 — revoke a compromised device). The
-        device's local data is wiped by the CLIENT on its next contact."""
+        device's local data is wiped by the CLIENT on its next contact.
+        A `devices.manage` holder may revoke ANY school device; everyone else
+        only their own."""
         device = await self._repo.get_device_by_id(device_id)
-        if device is None or device.school_id != school_id or device.user_id != user_id:
+        if device is None or device.school_id != school_id:
+            return False
+        if device.user_id != user_id and not is_manager:
             return False
         if device.revoked_at is None:
             await self._repo.revoke_device(device.id)

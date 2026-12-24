@@ -145,7 +145,7 @@ describe("RolesPage", () => {
     expect(screen.getByText("List and view users")).toBeTruthy();
   });
 
-  it("creates a custom role with picked permission codes", async () => {
+  it("creates a custom role at a chosen scope", async () => {
     mockGets([ADMIN, CUSTOM], true);
     renderRoles([
       ["roles.view", "school"],
@@ -163,6 +163,8 @@ describe("RolesPage", () => {
     await userEvent.type(screen.getByLabelText("Description"), "Labs manager");
     await userEvent.click(screen.getByText("Pick permissions"));
     await userEvent.click(await screen.findByLabelText("users.view"));
+    // default scope is school-wide, but a batch can be narrowed to own records
+    await userEvent.selectOptions(screen.getByLabelText("Scope"), "own — Own records");
     await userEvent.click(screen.getByRole("button", { name: "Add role" }));
 
     await waitFor(() => {
@@ -175,8 +177,45 @@ describe("RolesPage", () => {
           body: {
             name: "LabTech 2",
             description: "Labs manager",
-            permission_ids: [["users.view", "school"]],
+            permission_ids: [["users.view", "own"]],
           },
+        }),
+      );
+    });
+  });
+
+  it("adds a single permission to a role at the chosen scope", async () => {
+    mockGets([ADMIN, CUSTOM], true);
+    renderRoles([
+      ["roles.view", "school"],
+      ["permissions.view", "school"],
+      ["roles.manage", "school"],
+    ]);
+
+    mockedPost.mockResolvedValueOnce({
+      data: { id: "R-custom" } as never,
+      error: undefined,
+      response: new Response(),
+    } as never);
+
+    const customCard = (await screen.findByText("LabTech")).closest(".role-card");
+    expect(customCard).toBeTruthy();
+    const card = customCard as HTMLElement;
+    await userEvent.click(within(card).getByRole("button", { name: "+ Permission" }));
+    // LabTech already holds students.view, so only users.view is on offer
+    await userEvent.selectOptions(within(card).getByLabelText("Permission"), "users.view");
+    await userEvent.selectOptions(within(card).getByLabelText("Scope"), "assigned — Assigned records");
+    await userEvent.click(within(card).getByRole("button", { name: "Add" }));
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/api/v1/roles/{role_id}/permissions",
+        expect.objectContaining({
+          params: expect.objectContaining({
+            header: { "Idempotency-Key": "test-key" },
+            path: { role_id: "R-custom" },
+          }),
+          body: { permission_codes: ["users.view"], scope_type: "assigned" },
         }),
       );
     });

@@ -104,7 +104,7 @@
 | S3 | Student | "Enroll student" modal — passport image + ≤20 documents (PDF/image) with per-document description | ☑ 2026-12-23 |
 | S4 | Student | Student detail page (permission-gated) with detail + links to documents | ☑ 2026-12-23 |
 | AS1 | Assessment | Create-assessment Term/Section dropdowns driven by the form's own session/class | ☑ 2026-12-22 |
-| U1 | User | Preset roles seeded + role assignment works + per-user fine-tuning | ☐ |
+| U1 | User | Preset roles seeded + role assignment works + per-user fine-tuning | ☑ 2026-12-23 |
 | D1 | Device | Login only from registered devices (registered-devices-only) | ☐ |
 
 ## Progress log
@@ -203,3 +203,64 @@ vitest **65/65** (57 prior + 8 new: StudentsPage ×3, StudentDetailPage ×5);
 `tsc --noEmit` clean. Dev DB upgraded to head (`0011_student_documents`);
 running API container (port 8001) rebuilt and serves the upload/list/delete
 routes.
+
+### 2026-12-23 — Roles item (U1 presets + custom roles, enrolments gate, level-delete bug)
+
+The Phase-6 roles platform (role CRUD via API, per-user grant/revoke on the
+Users screen) already existed, so U1's real gaps were: **preset roles**, a
+**custom-role lifecycle** (rename, remove a permission, delete), a **fine-grained
+enrolments code**, and the missing **Roles management page**.
+
+Backend (`apps/api`), migration `0012_user_testing_round1_roles` (down
+`0011_student_documents`; applied to dev DB):
+- `roles.is_preset` column; `RoleResponse`/`RoleWithPermissions` now expose it.
+- `enrolments.create` permission (catalogue + re-grant to every school's
+  Super Admin role — `authorize()` has no super-admin bypass, so this is the
+  established pattern).
+- Four presets seeded into **every school that exists at migration time**, each
+  with a `'school'`-scope bundle: **Administrator** (27 codes: users/roles/
+  permissions/students/academic/assessments/scores/results/reports/transcripts/
+  audit), **Teacher** (10), **Registrar** (10, incl. `enrolments.create`),
+  **Examiner** (11). Bundles are fixed seed data, not a permission subset table.
+  New schools (POST-migration) get no presets — the bundle belongs to U2 (school
+  onboarding), per the status table this round.
+- New routes: `PATCH /roles/{role_id}` (rename/describe; SA name protected,
+  duplicate name 409), `DELETE /roles/{role_id}` (204; SA + preset protected
+  422), `DELETE /roles/{role_id}/permissions/{permission_code}` (204; the
+  counterpart of the existing attach route).
+- `require_any(*permissions)` dependency (OR-gate); `POST /academic/enrolments`
+  is now **`academic.manage` OR `enrolments.create`** so a Registrar holding only
+  the dedicated code can enrol without the academic-management bundle.
+- "Per-user fine-tuning" is delivered as custom roles + grants, not a separate
+  `user_permissions` table — each school/role can be built and per-user
+  grant/revoke already exists on the Users screen.
+- **AcademicPage delete bug (the "do both"):** the web level-delete wrapped the
+  DELETE in `unwrap()`, which throws EMPTY on 204 — every successful level
+  deletion then alerted "No response body" and skipped the refresh. Now calls the
+  no-body DELETE directly (only 3 `api.DELETE` calls exist in `src/pages`;
+  StudentDetailPage had the same fix earlier, AcademicPage was the last one).
+
+Web (`apps/web`):
+- New **Roles** page (`/roles`, `roles.view`-gated): role cards with Preset/
+  Super-admin badges and permission chips; create-custom-role form with a
+  permission picker (`roles.manage`); per-role "+ Permission" and "Rename";
+  per-permission detach; Delete on custom roles only (`roles.delete`); read-only
+  global Permission catalogue panel (`permissions.view`). Shell nav gains "Roles"
+  under Users. Scope is fixed to `'school'` in the UI — the fine
+  `assigned`/`own` scoping is a later phase.
+- Tests: `RolesPage.test.tsx` (5: badges+chips, catalogue gating, create with
+  permission_ids, rename PATCH, detach + delete with preset/Super-admin never
+  deletable) and `AcademicPage.test.tsx` (2: delete through the no-body DELETE
+  refreshes and never alerts; non-manager delete is inert) — pinning the round-1
+  behaviours.
+
+Verification: API pytest **382/382** (379 prior + 3 new: enrolments OR-gate ×1,
+role-lifecycle + preset-protection, preset seeding ×2 — each class a separate
+test); ruff clean on `src/app/access/`, migration 0012, and the new/changed
+tests; web vitest **72/72** (65 prior + 7 new); `tsc --noEmit` clean. Dev DB at
+head (`0012`); running API container (port 8001) restarted and serves the new
+routes + `is_preset`.
+
+Carried over, still open: **D1** registered-devices-only (needs the owner's call
+on first-device bootstrap), and the fine `assigned`/`own` scope picker.
+

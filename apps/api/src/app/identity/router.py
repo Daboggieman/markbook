@@ -57,6 +57,7 @@ async def login(
             user_agent=request.headers.get("User-Agent"),
             device_label=body.device_label,
             device_platform=body.device_platform,
+            device_id=body.device_id,
         )
         return response
 

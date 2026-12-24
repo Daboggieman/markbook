@@ -16,6 +16,8 @@ export const API_BASE_URL: string =
   (import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8001";
 
 const REFRESH_KEY = "markbook.refresh";
+/** The browser's stable device identity for login gating (round-1 D1). */
+const DEVICE_KEY = "markbook.deviceId";
 
 const store = {
   get(key: string): string | null {
@@ -57,6 +59,21 @@ export const tokens = {
     store.set(REFRESH_KEY, null);
   },
 };
+
+/**
+ * The stable identity this browser presents at login (round-1 D1). Generated
+ * once and persisted, so the same browser is recognised across page loads.
+ * The API registers the school's first-ever device on first login and rejects
+ * unregistered browsers until an administrator approves them in Devices.
+ */
+export function deviceId(): string {
+  let id = store.get(DEVICE_KEY);
+  if (!id) {
+    id = newIdempotencyKey();
+    store.set(DEVICE_KEY, id);
+  }
+  return id;
+}
 
 /** True while a refresh round-trip is in flight — callers render a spinner. */
 export let refreshInFlight = false;

@@ -13,9 +13,10 @@
  * - delete a (non-preset) role    roles.delete
  *
  * Super-admin and preset roles cannot be deleted (API refuses 422; the UI
- * disables the button so the reason is visible before the round trip). All
- * grants here are 'school' scope — the fine 'assigned'/'own' scoping is a
- * later phase — so the scope picker is intentionally absent.
+ * disables the button so the reason is visible before the round trip). A
+ * custom role's grants can be scoped school-wide (default), to assigned
+ * records, or to the actor's own records — the fine-grained scope picker of
+ * round-1 U1.
  */
 import type { components } from "@markbook/api-client";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -35,6 +36,59 @@ import { unwrap, useApiQuery } from "../hooks/useApiQuery";
 
 type RoleWithPermissions = components["schemas"]["RoleWithPermissions"];
 type PermissionResponse = components["schemas"]["PermissionResponse"];
+
+/**
+ * The three grant scopes Phase 6 supports. `school` = every record in the
+ * school; `assigned` = only records a role was assigned to; `own` = only the
+ * actor's own records. The UI defaults to `school` and lets the manager narrow
+ * a custom role (the round-1 fine-tuning ask).
+ */
+const SCOPES = ["school", "assigned", "own"] as const;
+const scopeLabel: Record<(typeof SCOPES)[number], string> = {
+  school: "School-wide",
+  assigned: "Assigned records",
+  own: "Own records",
+};
+const permScopeLabel = (s: string): string =>
+  scopeLabel[s as keyof typeof scopeLabel] ?? s;
+
+function ScopeSelect({
+  value,
+  onChange,
+  name,
+  defaultValue = "school",
+}: {
+  /** Controlled mode (per-permission add). */
+  value?: string;
+  onChange?: (v: string) => void;
+  /** Uncontrolled mode (batch create) — read back via FormData. */
+  name?: string;
+  defaultValue?: string;
+}) {
+  const controlled = name === undefined;
+  return (
+    <label className="field">
+      <span>Scope</span>
+      {controlled ? (
+        <select value={value} onChange={(e) => onChange?.(e.target.value)}>
+          {SCOPES.map((s) => (
+            <option key={s} value={s}>
+              {s} — {scopeLabel[s]}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <select name={name} defaultValue={defaultValue}>
+          {SCOPES.map((s) => (
+            <option key={s} value={s}>
+              {s} — {scopeLabel[s]}
+            </option>
+          ))}
+        </select>
+      )}
+    </label>
+  );
+}
 
 /** One inline form with its own busy/error state (matches the other pages). */
 function InlineForm({
@@ -91,6 +145,7 @@ function AddPermissionForm({
 }) {
   const available = catalogue.filter((p) => !heldCodes.includes(p.code));
   const [code, setCode] = useState("");
+  const [scope, setScope] = useState("school");
   return (
     <InlineForm
       submitLabel="Add"
@@ -102,7 +157,7 @@ function AddPermissionForm({
             header: { "Idempotency-Key": newIdempotencyKey() },
             path: { role_id: roleId },
           },
-          body: { permission_codes: [code], scope_type: "school" },
+          body: { permission_codes: [code], scope_type: scope },
         });
         onDone();
       }}
@@ -117,6 +172,7 @@ function AddPermissionForm({
           ))}
         </select>
       </label>
+      <ScopeSelect value={scope} onChange={setScope} />
     </InlineForm>
   );
 }
@@ -167,9 +223,10 @@ export function RolesPage() {
                   setError(null);
                   const name = String(f.get("name") || "").trim();
                   const description = String(f.get("description") || "").trim() || null;
+                  const scope = String(f.get("scope") || "school");
                   const picked = catalogue
                     .filter((p) => f.get(`perm_${p.code}`) === "on")
-                    .map((p) => [p.code, "school"] as [string, string]);
+                    .map((p) => [p.code, scope] as [string, string]);
                   await api.POST("/api/v1/roles", {
                     params: { header: { "Idempotency-Key": newIdempotencyKey() } },
                     body: { name, description, permission_ids: picked },
@@ -192,6 +249,10 @@ export function RolesPage() {
                         <span>{p.code}</span>
                       </label>
                     ))}
+                  </div>
+                  <div className="scope-row">
+                    <ScopeSelect name="scope" defaultValue="school" />
+                    <p className="dim">Applied to every permission checked above.</p>
                   </div>
                 </details>
               </InlineForm>
@@ -229,6 +290,9 @@ export function RolesPage() {
                       {r.permissions.map((p) => (
                         <li key={p.code}>
                           <span className="perm-code">{p.code}</span>
+                          <span className="perm-scope" title={permScopeLabel(p.scope_type)}>
+                            {p.scope_type}
+                          </span>
                           {canManage && p.code !== "roles.manage" && (
                             <button
                               type="button"

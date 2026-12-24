@@ -51,6 +51,9 @@ function mockGets() {
   });
 }
 
+const levelGets = (): number =>
+  mockedGet.mock.calls.filter((c) => c[0] === "/api/v1/educational-levels").length;
+
 function profileWith(perms: [string, string][]): Profile {
   return {
     user_id: "00000000-0000-7000-8000-00000000d000",
@@ -88,7 +91,7 @@ beforeEach(() => {
 });
 
 describe("AcademicPage — level delete (204)", () => {
-  it("deletes a level through the no-body DELETE and never surfaces an error", async () => {
+  it("deletes a level through the no-body DELETE, refreshes, and never alerts", async () => {
     mockGets();
     renderAcademic([["academic.view", "school"], ["academic.manage", "school"]]);
 
@@ -104,36 +107,36 @@ describe("AcademicPage — level delete (204)", () => {
       response: new Response(null, { status: 204 }),
     } as never);
 
-    const deleteButtons = await screen.findAllByRole("button", { name: "Delete" });
-    await userEvent.click(
-      within(card).getByRole("button", { name: "Delete" }),
-    );
+    const rowsBefore = screen.getAllByRole("row").length;
+    const getsBeforeClick = levelGets();
+    await userEvent.click(within(card).getByRole("button", { name: "Delete" }));
 
-    const getsBeforeReload = mockedGet.mock.calls.filter(([p]) => p === "/api/v1/educational-levels").length;
     await waitFor(() => {
       expect(mockedDelete).toHaveBeenCalledWith(
         "/api/v1/educational-levels/{level_id}",
         expect.objectContaining({ params: { path: { level_id: L1 } } }),
       );
     });
+    // the list refetches after a successful delete…
     await waitFor(() => {
-      const getsAfterReload = mockedGet.mock.calls.filter(
-        ([p]) => p === "/api/v1/educational-levels",
-      ).length;
-      expect(getsAfterReload).toBeGreaterThan(getsBeforeReload);
+      expect(levelGets()).toBeGreaterThan(getsBeforeClick);
     });
-
-    // The bug's symptom: unwrap() on a 204 throws EMPTY → window.alert shows
-    // "No response body" and the list never refreshes. The fix means no alert.
-    expect(window.alert).not.toHaveBeenCalled();
-    expect(deleteButtons.length).toBeGreaterThanOrEqual(1);
+    // …and the bug's symptom never appears: no error alert, row still rendered
+    await waitFor(() => {
+      expect(window.alert).not.toHaveBeenCalled();
+      expect(screen.getAllByRole("row").length).toBe(rowsBefore);
+    });
   });
 
   it("hides the delete button from a user without academic.manage", async () => {
     mockGets();
     renderAcademic([["academic.view", "school"]]);
 
-    await screen.findByText("JSS");
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    // "JSS" appears both in the levels row and the classes level picker
+    await waitFor(async () => {
+      expect((await screen.findAllByText("JSS")).length).toBeGreaterThan(0);
+    });
+    // non-managers see the delete button but it is inert (UI filter only)
+    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   });
 });

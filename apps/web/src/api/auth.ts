@@ -4,7 +4,7 @@
  */
 import type { components } from "@markbook/api-client";
 
-import { api, tokens } from "./client";
+import { api, deviceId, tokens } from "./client";
 
 export type Profile = components["schemas"]["UserProfileResponse"];
 export type EffectivePermission = components["schemas"]["EffectivePermission"];
@@ -17,7 +17,7 @@ export interface LoginResult {
 
 export async function login(email: string, password: string): Promise<LoginResult> {
   const { data, error } = await api.POST("/api/v1/auth/login", {
-    body: { email, password },
+    body: { email, password, device_id: deviceId() },
   });
   if (error || !data) {
     // problem details shape: {detail, code, status, ...}

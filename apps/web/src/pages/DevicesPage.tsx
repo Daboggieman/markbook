@@ -10,7 +10,8 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent } from "react";
 
-import { api, newIdempotencyKey } from "../api/client";
+import { hasPermission, useAuth } from "../auth/AuthContext";
+import { api, deviceId, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import {
   DataTable,
@@ -28,6 +29,9 @@ import { fmtDate, fmtDateTime } from "../lib/date";
 type DeviceItem = components["schemas"]["DeviceListItem"];
 
 export function DevicesPage() {
+  const { profile } = useAuth();
+  const canManage = hasPermission(profile, "devices.manage");
+  const thisBrowser = deviceId();
   const devicesQ = usePagedQuery((pageSize, cursor, before) => {
     const query = {
       ...(before ? { before } : cursor ? { cursor } : {}),
@@ -44,6 +48,30 @@ export function DevicesPage() {
   if (devicesQ.error) return <ErrorBanner message={devicesQ.error} />;
 
   const devices = devicesQ.page.items;
+  const iAmHere = devices.some(
+    (d) => d.identity === thisBrowser && !d.revoked_at,
+  );
+
+  async function approve(deviceIdToApprove: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(
+        api.POST("/api/v1/sync/devices/{device_id}/approve", {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { device_id: deviceIdToApprove },
+          },
+        }),
+      );
+      setNotice("Device approved — it can now sign in.");
+      devicesQ.reload();
+    } catch (err) {
+      setError(problemMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function register(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -99,8 +127,21 @@ export function DevicesPage() {
     <section>
       <h2>Devices</h2>
       <p className="hint">
-        Register a device to work offline. Revoking a device makes it wipe its
-        local data the next time it contacts the server.
+        Sign-in is restricted to registered devices (round-1 D1). The first
+        login under a school registers that browser automatically; any other
+        browser is held here as <em>pending</em> until an administrator
+        approves it. You are{" "}
+        {iAmHere ? (
+          <>
+            on a <strong>registered</strong> browser
+          </>
+        ) : (
+          <>
+            on browser <code>{thisBrowser.slice(0, 8)}…</code> — find it below
+            or ask an administrator to approve it
+          </>
+        )}
+        . Registering a device here also enables offline work.
       </p>
 
       <Panel title="Register a device">
@@ -142,8 +183,7 @@ export function DevicesPage() {
           <>
             <DataTable
               headers={[
-                "Label",
-                "Platform",
+                "Device",
                 "Registered",
                 "Last seen",
                 "Status",
@@ -152,8 +192,18 @@ export function DevicesPage() {
             >
               {devices.map((d: DeviceItem) => (
                 <tr key={d.id}>
-                  <td>{d.label ?? "—"}</td>
-                  <td>{d.platform ?? "—"}</td>
+                  <td>
+                    <span className="device-label">
+                      {d.label ?? (d.identity ? "Browser" : "—")}
+                    </span>
+                    {d.identity ? (
+                      <span className="device-identity" title={d.identity}>
+                        {d.identity.slice(0, 8)}…
+                      </span>
+                    ) : (
+                      <span className="device-identity">sync</span>
+                    )}
+                  </td>
                   <td>{fmtDate(d.registered_at)}</td>
                   <td>
                     {d.last_seen_at ? fmtDateTime(d.last_seen_at) : "never"}
@@ -161,21 +211,40 @@ export function DevicesPage() {
                   <td>
                     {d.revoked_at ? (
                       <span className="state-badge state-locked">revoked</span>
+                    ) : d.pending_approval ? (
+                      <span className="state-badge state-pending">pending</span>
                     ) : (
                       <span className="state-badge state-draft">active</span>
                     )}
                   </td>
                   <td>
-                    {!d.revoked_at && (
+                    {d.pending_approval && canManage && (
                       <button
                         type="button"
-                        className="btn-danger"
+                        className="btn-mini"
                         disabled={busy}
-                        onClick={() => void revoke(d.id)}
-                        aria-label={`Revoke ${d.label ?? d.id}`}
+                        onClick={() => void approve(d.id)}
+                        aria-label={`Approve ${d.label ?? d.id}`}
                       >
-                        Revoke
+                        Approve
                       </button>
+                    )}
+                    {!d.revoked_at &&
+                      !d.pending_approval && (
+                        <button
+                          type="button"
+                          className="btn-danger"
+                          disabled={busy}
+                          onClick={() => void revoke(d.id)}
+                          aria-label={`Revoke ${d.label ?? d.id}`}
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    {d.identity === thisBrowser && (
+                      <span className="device-me" title="This browser">
+                        you
+                      </span>
                     )}
                   </td>
                 </tr>

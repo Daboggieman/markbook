@@ -13,7 +13,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Header, Query
 
-from app.access.dependency import authenticated, get_actor_db
+from app.access.dependency import authenticated, get_actor_db, load_grants, require
 from app.access.service import Actor
 from app.platform.idempotency import require_idempotency_key
 from app.platform.pagination import Page
@@ -46,15 +46,19 @@ async def list_devices(
     cursor: str | None = Query(default=None),
     before: str | None = Query(default=None),
 ) -> Page[schemas.DeviceListItem]:
-    """The current user's registered devices (own only), oldest first."""
+    """Registered devices, oldest first. A `devices.manage` holder sees every
+    device in the school (including pending login requests to approve);
+    everyone else sees their own."""
     from app.identity.service import IdentityService
     from app.platform.pagination import parse_cursor_pair, validate_page_size
 
+    grants = await load_grants(session, actor.user_id)
+    is_manager = any(code == "devices.manage" for code, _scope in grants)
     walk_cursor, backward = parse_cursor_pair(cursor, before)
     devices, total, returned, next_cursor, prev_cursor = await IdentityService(
         session
     ).list_devices(
-        user_id=actor.user_id,
+        user_id=None if is_manager else actor.user_id,
         school_id=actor.school_id,
         page_size=validate_page_size(page_size),
         cursor=walk_cursor,
@@ -76,12 +80,17 @@ async def revoke_device(
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, bool]:
-    """Revoke one of the user's own devices (spec §13.1). The device wipes
-    its local data on its next contact."""
+    """Revoke a device (spec §13.1). The device wipes its local data on its
+    next contact. A `devices.manage` holder may revoke any school device;
+    everyone else only their own."""
     from app.identity.service import IdentityService
 
+    grants = await load_grants(session, actor.user_id)
     ok = await IdentityService(session).revoke_device(
-        user_id=actor.user_id, school_id=actor.school_id, device_id=device_id
+        user_id=actor.user_id,
+        school_id=actor.school_id,
+        device_id=device_id,
+        is_manager=any(code == "devices.manage" for code, _scope in grants),
     )
     await session.commit()
     if not ok:
@@ -89,6 +98,30 @@ async def revoke_device(
 
         raise ProblemError("NOT_FOUND", "Device not found", status=404)
     return {"revoked": True}
+
+
+@router.post(
+    "/devices/{device_id}/approve", response_model=dict[str, bool], status_code=200
+)
+async def approve_device(
+    device_id: uuid.UUID,
+    _key: str = Depends(require_idempotency_key),
+    actor: Actor = Depends(require("devices.manage")),
+    session=Depends(get_actor_db),
+) -> dict[str, bool]:
+    """Approve a pending login device (round-1 D1). The browser may then sign
+    in. Nothing is changed when the device is already approved or revoked."""
+    from app.identity.service import IdentityService
+
+    ok = await IdentityService(session).approve_device(
+        school_id=actor.school_id, device_id=device_id
+    )
+    await session.commit()
+    if not ok:
+        from app.platform.errors import ProblemError
+
+        raise ProblemError("NOT_FOUND", "No pending device to approve", status=404)
+    return {"approved": True}
 
 
 @router.post("/push", response_model=schemas.SyncPushResponse)

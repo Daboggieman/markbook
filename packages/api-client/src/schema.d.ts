@@ -1412,7 +1412,9 @@ export interface paths {
         };
         /**
          * List Devices
-         * @description The current user's registered devices (own only), oldest first.
+         * @description Registered devices, oldest first. A `devices.manage` holder sees every
+         *     device in the school (including pending login requests to approve);
+         *     everyone else sees their own.
          */
         get: operations["list_devices_api_v1_sync_devices_get"];
         put?: never;
@@ -1434,10 +1436,32 @@ export interface paths {
         put?: never;
         /**
          * Revoke Device
-         * @description Revoke one of the user's own devices (spec §13.1). The device wipes
-         *     its local data on its next contact.
+         * @description Revoke a device (spec §13.1). The device wipes its local data on its
+         *     next contact. A `devices.manage` holder may revoke any school device;
+         *     everyone else only their own.
          */
         post: operations["revoke_device_api_v1_sync_devices__device_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/devices/{device_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Device
+         * @description Approve a pending login device (round-1 D1). The browser may then sign
+         *     in. Nothing is changed when the device is already approved or revoked.
+         */
+        post: operations["approve_device_api_v1_sync_devices__device_id__approve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1653,10 +1677,7 @@ export interface components {
         Body_upload_student_document_api_v1_students__student_id__documents_post: {
             /** Kind */
             kind: string;
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
             /** Description */
             description?: string | null;
@@ -1895,6 +1916,13 @@ export interface components {
             last_seen_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+            /** Identity */
+            identity?: string | null;
+            /**
+             * Pending Approval
+             * @default false
+             */
+            pending_approval: boolean;
         };
         /** DeviceRegisterRequest */
         DeviceRegisterRequest: {
@@ -2231,6 +2259,8 @@ export interface components {
             device_label?: string | null;
             /** Device Platform */
             device_platform?: string | null;
+            /** Device Id */
+            device_id?: string | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -6390,6 +6420,41 @@ export interface operations {
         };
     };
     revoke_device_api_v1_sync_devices__device_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_device_api_v1_sync_devices__device_id__approve_post: {
         parameters: {
             query?: never;
             header: {
