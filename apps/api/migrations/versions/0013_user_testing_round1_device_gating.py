@@ -13,7 +13,7 @@
 
 from alembic import op
 
-revision = "0013_user_testing_round1_device_gating"
+revision = "0013_device_gating"
 down_revision = "0012_user_testing_round1_roles"
 
 
@@ -32,7 +32,7 @@ def upgrade() -> None:
     op.execute(
         "INSERT INTO permissions (code, description) "
         "VALUES ('devices.manage', "
-        "'Approve or revoke the school\\'s registered devices') "
+        "'Approve or revoke the school''s registered devices') "
         "ON CONFLICT (code) DO NOTHING"
     )
     op.execute(

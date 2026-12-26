@@ -14,6 +14,8 @@ Rules (spec §7.1):
   - MFA: TOTP, mandatory for Super Admin and privileged roles.
 """
 
+import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -118,6 +120,7 @@ class IdentityService:
         device_label: str | None = None,
         device_platform: str | None = None,
         device_id: str | None = None,
+        device_token: str | None = None,
     ) -> tuple[LoginResponse, Session]:
         """Authenticate and create a session. Raises ProblemError on failure."""
         from app.platform.throttling import check_login_throttle, record_login_failure
@@ -156,50 +159,96 @@ class IdentityService:
 
         # Round-1 D1 — login from registered devices only.
         #
-        # A registered (non-revoked) identity signs in; the FIRST login under
-        # a school with no active devices registers its browser (the owner's
-        # bootstrap ruling); any other identity is rejected and recorded as a
-        # pending device for an administrator to approve in Devices. The gate
-        # runs after credential checks (so it never leaks whether an email
-        # exists) and before any session is created (a rejected device gets
-        # nothing to hold).
+        # A device is identified two ways at once (owner decision 2026-12-24):
+        #   * `device_id`  — the stable per-device identity (lookup key, shown
+        #                     truncated in Devices);
+        #   * `device_token` — a server-issued secret the device presents as
+        #                     its credential. Only its SHA-256 is stored.
+        # A registered (non-revoked, non-pending) device with both present AND
+        # matching can sign in. The FIRST login under a school with no active
+        # devices registers its device AND mints its token (the owner's
+        # bootstrap ruling). Any unknown device is rejected and recorded
+        # pending for an administrator to approve in Devices; the token is
+        # minted at that device's first login after approval. The gate runs
+        # after credential checks (so it never leaks whether an email exists)
+        # and before any session is created (a rejected device gets nothing).
         identity = (device_id or "").strip() or None
-        if identity is not None:
-            known = await self._repo.get_device_by_identity(user.school_id, identity)
-            active = known is not None and known.revoked_at is None and not known.pending_approval
-            if active:
-                await self._repo.touch_device(known)
-            else:
-                fresh_school = not await self._repo.any_active_device(user.school_id)
-                if fresh_school:
-                    # Bootstrap: first login under a school with no active
-                    # devices registers this browser as a device.
-                    await self._repo.create_device(
-                        Device(
-                            user_id=user.id,
-                            school_id=user.school_id,
-                            identity=identity,
-                            platform=device_platform,
-                            label="First login device",
-                        )
-                    )
-                else:
-                    await self._repo.create_pending_device(
-                        user.school_id, user.id, identity
-                    )
-                    raise ProblemError(
-                        DEVICE_NOT_REGISTERED,
-                        "This device is not registered for this school. Sign in "
-                        "from a registered device, or have an administrator "
-                        "approve it under Devices.",
-                        status=403,
-                    )
-        else:
+        token = (device_token or "").strip() or None
+        if identity is None:
             raise ProblemError(
                 DEVICE_NOT_REGISTERED,
-                "Device identity missing; sign in from a registered device.",
+                "No device identity was sent with this sign-in. Sign in from "
+                "a registered device.",
                 status=403,
             )
+
+        known = await self._repo.get_device_by_identity(user.school_id, identity)
+        minted_token: str | None = None
+
+        if known is None:
+            fresh_school = not await self._repo.any_active_device(user.school_id)
+            if fresh_school:
+                # Bootstrap: first login under a school with no active
+                # devices registers this device and mints its token.
+                device = await self._repo.create_device(
+                    Device(
+                        user_id=user.id,
+                        school_id=user.school_id,
+                        identity=identity,
+                        platform=device_platform,
+                        label="First login device",
+                    )
+                )
+                minted_token = await self._mint_device_token(device)
+            else:
+                await self._repo.create_pending_device(
+                    user.school_id, user.id, identity
+                )
+                # The login route (tenant_session) rolls back when we raise,
+                # so commit the pending record FIRST — otherwise the rejected
+                # device would never surface in Devices for an administrator
+                # to approve (same pattern as the refresh-reuse
+                # `_revoke_family_and_persist`).
+                await self._s.commit()
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This browser is not yet approved for this school. Have "
+                    "an administrator approve it under Devices, then sign in "
+                    "again.",
+                    status=403,
+                )
+        elif known.revoked_at is not None:
+            raise ProblemError(
+                DEVICE_NOT_REGISTERED,
+                "This device was revoked and can no longer sign in. Have an "
+                "administrator register it again under Devices.",
+                status=403,
+            )
+        elif known.pending_approval:
+            raise ProblemError(
+                DEVICE_NOT_REGISTERED,
+                "This browser is not yet approved for this school. Have an "
+                "administrator approve it under Devices, then sign in again.",
+                status=403,
+            )
+        else:
+            # Active device. First tokenized login (approved, never signed in
+            # with a token yet) mints the token; afterwards the presented
+            # token must match the stored hash.
+            if known.identity_token_hash is None:
+                minted_token = await self._mint_device_token(known)
+            elif token is None or not hmac.compare_digest(
+                hashlib.sha256(token.encode()).digest(), known.identity_token_hash
+            ):
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This device is registered, but its sign-in credential is "
+                    "missing or wrong — browser data may have been cleared. "
+                    "Use a device that still has its credential, or have an "
+                    "administrator approve this one again under Devices.",
+                    status=403,
+                )
+            await self._repo.touch_device(known)
 
         refresh_token = generate_refresh_token()
         session = Session(
@@ -227,9 +276,22 @@ class IdentityService:
                 user_id=user.id,
                 school_id=school_id,
                 requires_mfa=user.mfa_enabled,
+                device_token=minted_token,
             ),
             session,
         )
+
+    async def _mint_device_token(self, device: Device) -> str:
+        """Issue a fresh device token, storing only its SHA-256.
+
+        The raw token is returned (the client stores it and presents it on
+        later logins) and is never written to the database — the stored hash
+        is what login verifies."""
+        raw = secrets.token_urlsafe(32)
+        await self._repo.store_identity_token_hash(
+            device, hashlib.sha256(raw.encode()).digest()
+        )
+        return raw
 
     # ---- refresh ----------------------------------------------------------
 

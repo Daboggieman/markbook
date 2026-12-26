@@ -8,10 +8,10 @@
  * the backend enforces ownership independently (the UI merely mirrors it).
  */
 import type { components } from "@markbook/api-client";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { hasPermission, useAuth } from "../auth/AuthContext";
-import { api, deviceId, newIdempotencyKey } from "../api/client";
+import { api, deviceIdentity, deviceId, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import {
   DataTable,
@@ -31,7 +31,18 @@ type DeviceItem = components["schemas"]["DeviceListItem"];
 export function DevicesPage() {
   const { profile } = useAuth();
   const canManage = hasPermission(profile, "devices.manage");
-  const thisBrowser = deviceId();
+  // The "you" tag: the browser id immediately, then the machine-bound id when
+  // the Tauri desktop reports it (the login gate resolves the same way).
+  const [thisBrowser, setThisBrowser] = useState<string>(deviceId());
+  useEffect(() => {
+    let live = true;
+    deviceIdentity().then((id) => {
+      if (live) setThisBrowser(id);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   const devicesQ = usePagedQuery((pageSize, cursor, before) => {
     const query = {
       ...(before ? { before } : cursor ? { cursor } : {}),

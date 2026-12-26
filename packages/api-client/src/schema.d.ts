@@ -2261,6 +2261,8 @@ export interface components {
             device_platform?: string | null;
             /** Device Id */
             device_id?: string | null;
+            /** Device Token */
+            device_token?: string | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -2290,6 +2292,8 @@ export interface components {
              * @default false
              */
             requires_mfa: boolean;
+            /** Device Token */
+            device_token?: string | null;
         };
         /** MfaSetupResponse */
         MfaSetupResponse: {

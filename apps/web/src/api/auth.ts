@@ -4,7 +4,7 @@
  */
 import type { components } from "@markbook/api-client";
 
-import { api, deviceId, tokens } from "./client";
+import { api, deviceIdentity, deviceToken, saveDeviceToken, tokens } from "./client";
 
 export type Profile = components["schemas"]["UserProfileResponse"];
 export type EffectivePermission = components["schemas"]["EffectivePermission"];
@@ -15,16 +15,60 @@ export interface LoginResult {
   detail?: string;
 }
 
-export async function login(email: string, password: string): Promise<LoginResult> {
-  const { data, error } = await api.POST("/api/v1/auth/login", {
-    body: { email, password, device_id: deviceId() },
-  });
-  if (error || !data) {
-    // problem details shape: {detail, code, status, ...}
-    return { ok: false, detail: (error as { detail?: string } | null)?.detail ?? "Login failed" };
-  }
+/** The device credential presented at login: identity + minted token. */
+export interface LoginCredential {
+  identity: string;
+  token: string | null;
+}
+
+/**
+ * Resolve the device credential this client presents: the Tauri desktop asks
+ * the shell for its machine-bound ID first; the browser uses its own random
+ * identity. The server-issued token is included when we already hold one.
+ */
+export async function deviceCredential(): Promise<LoginCredential> {
+  return { identity: await deviceIdentity(), token: deviceToken() };
+}
+
+/** The login request body, wired from the resolved credential. */
+function loginBody(
+  email: string,
+  password: string,
+  credential: LoginCredential,
+): components["schemas"]["LoginRequest"] {
+  return {
+    email,
+    password,
+    device_id: credential.identity,
+    ...(credential.token ? { device_token: credential.token } : {}),
+  };
+}
+
+/** A rejected login, surfaced as the API's problem `detail`. */
+function loginFailure(error: unknown): LoginResult {
+  return {
+    ok: false,
+    detail: (error as { detail?: string } | null)?.detail ?? "Login failed",
+  };
+}
+
+/**
+ * Apply a successful login: keep the session tokens, and persist the device
+ * token when the API minted one (first login under a fresh school, or the
+ * first login after an administrator approves the device).
+ */
+function applyLoginSuccess(data: components["schemas"]["LoginResponse"]): void {
   tokens.access = data.access_token;
   tokens.refresh = data.refresh_token;
+  if (data.device_token) saveDeviceToken(data.device_token);
+}
+
+export async function login(email: string, password: string): Promise<LoginResult> {
+  const { data, error } = await api.POST("/api/v1/auth/login", {
+    body: loginBody(email, password, await deviceCredential()),
+  });
+  if (error || !data) return loginFailure(error);
+  applyLoginSuccess(data);
   return { ok: true };
 }
 

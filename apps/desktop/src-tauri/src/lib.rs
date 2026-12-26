@@ -128,6 +128,41 @@ fn store_select(
     Ok(Json::Array(out))
 }
 
+/// The desktop's device identity for login gating (round-1 D1 follow-up).
+///
+/// The web signs in with a per-browser random identity; the desktop signs in
+/// with a machine-bound ID instead, so clearing browser data can never orphan
+/// the installed app. On Linux this is `/etc/machine-id` (stable per OS
+/// install, present on essentially every distro incl. containers). Where no
+/// machine-id exists we persist a generated one in the config dir (0600), so
+/// the command always returns the same ID for the same install.
+#[tauri::command]
+fn get_machine_id(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
+            if let Ok(id) = std::fs::read_to_string(path) {
+                let id = id.trim().to_string();
+                if !id.is_empty() {
+                    return Ok(id);
+                }
+            }
+        }
+    }
+    let id_path = config_dir(&app).join("machine-id");
+    if let Ok(existing) = std::fs::read_to_string(&id_path) {
+        let trimmed = existing.trim().to_string();
+        if !trimmed.is_empty() {
+            return Ok(trimmed);
+        }
+    }
+    let id: String = (0..32).map(|_| format!("{:02x}", rand_byte())).collect();
+    std::fs::write(&id_path, &id).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&id_path, Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    Ok(id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -145,7 +180,11 @@ pub fn run() {
             app.manage(Store(Mutex::new(Some(conn))));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![store_execute, store_select])
+        .invoke_handler(tauri::generate_handler![
+            store_execute,
+            store_select,
+            get_machine_id
+        ])
         .run(tauri::generate_context!())
         .expect("error while running markbook desktop");
 }

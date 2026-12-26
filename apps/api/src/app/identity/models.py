@@ -127,5 +127,10 @@ class Device(Base):
     pending_approval: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Server-issued device token (round-1 D1 follow-up): sha256 of the token a
+    # registered browser must present at login. The RAW token is returned once
+    # (at mint) and never stored — only this hash. NULL while the device is
+    # approved but has not yet completed a tokenized login.
+    identity_token_hash: Mapped[bytes | None] = mapped_column(BYTEA, nullable=True)
 
     user: Mapped["User"] = relationship("User", back_populates="devices", lazy="noload")

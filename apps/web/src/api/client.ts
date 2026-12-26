@@ -16,8 +16,17 @@ export const API_BASE_URL: string =
   (import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8001";
 
 const REFRESH_KEY = "markbook.refresh";
-/** The browser's stable device identity for login gating (round-1 D1). */
+/**
+ * The browser's stable device identity for login gating (round-1 D1 + follow-up).
+ * Two pieces back the "device" on the web:
+ *  - DEVICE_KEY: the per-browser identity, a lookup + display key for Devices;
+ *  - DEVICE_TOKEN_KEY: the server-issued secret token minted at first login.
+ * A registered device must present BOTH. The token is stored as its raw form
+ * here; the API keeps only its SHA-256. Forgetting it (cleared storage) sends
+ * the device back to "not approved" until an administrator re-approves it.
+ */
 const DEVICE_KEY = "markbook.deviceId";
+const DEVICE_TOKEN_KEY = "markbook.deviceToken";
 
 const store = {
   get(key: string): string | null {
@@ -73,6 +82,65 @@ export function deviceId(): string {
     store.set(DEVICE_KEY, id);
   }
   return id;
+}
+
+/**
+ * The server-issued device token for this browser, or null if it has not been
+ * minted yet (first login / post-approval). Presented alongside `deviceId` at
+ * every login. The API mints (and returns) it on the first credentialled
+ * login; we persist it here once handed back.
+ */
+export function deviceToken(): string | null {
+  return store.get(DEVICE_TOKEN_KEY);
+}
+
+export function saveDeviceToken(token: string): void {
+  store.set(DEVICE_TOKEN_KEY, token);
+}
+
+export function clearDeviceToken(): void {
+  store.set(DEVICE_TOKEN_KEY, null);
+}
+
+/**
+ * True when this web bundle is running inside the Tauri desktop shell (which
+ * wraps the same `web/dist` the browser serves — its frontendDist). The shell
+ * exposes the IPC bridge on `window.__TAURI_INTERNALS__`; the browser never
+ * has it, so feature-detecting keeps this bundle hermetic in both places.
+ */
+export function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+let machineIdPromise: Promise<string | null> | null = null;
+
+/**
+ * The machine-bound identity the desktop shell reports (get_machine_id:
+ * /etc/machine-id on Linux, a persisted id elsewhere). Null outside the shell.
+ */
+export function tauriMachineId(): Promise<string | null> {
+  if (!inTauri()) return Promise.resolve(null);
+  machineIdPromise ??= (async () => {
+    try {
+      // Loaded only on the desktop, where @tauri-apps/api is a real dep.
+      const { invoke } = await import("@tauri-apps/api/core");
+      const id = await invoke<string>("get_machine_id");
+      return typeof id === "string" && id.length > 0 ? id : null;
+    } catch {
+      return null; // IPC failure → fall back to the browser identity
+    }
+  })();
+  return machineIdPromise;
+}
+
+/**
+ * The device identity this client presents at login:
+ *  - desktop (Tauri): the machine-bound ID, so installed apps are never
+ *    orphaned by cleared browser data;
+ *  - browser: the per-browser random identity.
+ */
+export async function deviceIdentity(): Promise<string> {
+  return (await tauriMachineId()) ?? deviceId();
 }
 
 /** True while a refresh round-trip is in flight — callers render a spinner. */

@@ -163,6 +163,12 @@ class IdentityRepository:
         device.last_seen_at = datetime.now(UTC)
         await self._s.flush()
 
+    async def store_identity_token_hash(self, device: Device, token_hash: bytes) -> None:
+        """Persist a fresh device-token hash (round-1 D1 follow-up). The raw
+        token is returned to the client once, at mint; only this hash is stored."""
+        device.identity_token_hash = token_hash
+        await self._s.flush()
+
     # ---- login-gate devices (round-1 D1) ---------------------------------
 
     async def any_active_device(self, school_id: UUID) -> bool:

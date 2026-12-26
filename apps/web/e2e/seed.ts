@@ -11,8 +11,44 @@
  * per persona through the roles API and grants it — the same path an
  * admin's first day in the UI would take.
  */
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
 import { API_BASE_URL, newIdempotencyKey, tokens } from "../src/api/client";
 import { totpNow } from "./totp";
+
+/**
+ * The device the E2E signs in as (round-1 D1): a STABLE identity registered
+ * by the run's first seeding login (the fresh-school bootstrap on a clean DB,
+ * or pre-approved by `scripts/seed_e2e_device.py` on a kept DB) and recognised
+ * thereafter by its server-issued token. BOTH the API seed calls and — via
+ * localStorage — the UI form logins present this one device, exactly as how a
+ * returning browser presents its stored device. Playwright gives each test a
+ * fresh, device-less context; registering a brand-new identity per context
+ * would land every login in pending (403), so the runner itself owns the
+ * single device.
+ */
+const E2E_DEVICE_ID = "e2e-runner";
+/** Where the E2E device's minted token lives between runs (gitignored — it is
+ * a live device credential). A re-run against a kept DB still presents the
+ * same token the first run minted; a fresh DB re-bootstraps and re-mints. */
+const E2E_TOKEN_FILE = path.join(process.cwd(), "e2e", ".e2e-device-token");
+
+function loadDeviceToken(): string | null {
+  try {
+    const raw = readFileSync(E2E_TOKEN_FILE, "utf8").trim();
+    return raw || null;
+  } catch {
+    return null; // first run on a fresh DB — the first login bootstraps + mints
+  }
+}
+
+function persistDeviceToken(token: string): void {
+  e2eDeviceToken = token;
+  writeFileSync(E2E_TOKEN_FILE, `${token}\n`, { mode: 0o600 });
+}
+
+let e2eDeviceToken: string | null = loadDeviceToken();
 
 const ADMIN = { email: "admin@seed.school", password: "Dev-Admin-2026" };
 const SCHOOL = "00000000-0000-7000-8000-000000000001";
@@ -44,32 +80,59 @@ async function call(
   return res;
 }
 
-async function loginAs(email: string, password: string): Promise<void> {
-  const res = await call("POST", "/api/v1/auth/login", { email, password });
-  if (!res.ok) throw new Error(`login ${email} failed: ${res.status}`);
-  const body = (await res.json()) as { access_token: string };
-  tokens.access = body.access_token;
+/**
+ * A paginated list endpoint (Page envelope: `{items, total, ...}`) — unwrap
+ * the `items` array, the shape the seed's callers actually iterate.
+ */
+async function listPageItems<T>(path: string): Promise<T[]> {
+  const body = (await (await call("GET", path)).json()) as { items: T[] };
+  return body.items;
 }
 
-/** Created (or found) user's id, for role grants. */
+async function loginAs(email: string, password: string): Promise<void> {
+  const res = await call("POST", "/api/v1/auth/login", {
+    email,
+    password,
+    device_id: E2E_DEVICE_ID,
+    ...(e2eDeviceToken ? { device_token: e2eDeviceToken } : {}),
+  });
+  if (!res.ok) throw new Error(`login ${email} failed: ${res.status}`);
+  const body = (await res.json()) as {
+    access_token: string;
+    device_token?: string;
+  };
+  tokens.access = body.access_token;
+  // The E2E device's first credentialled login mints its server token; keep
+  // it (and persist it across runs) — the token, not the identity, is what
+  // an already-registered device must present from then on.
+  if (body.device_token) persistDeviceToken(body.device_token);
+}
+
+/**
+ * Created (or already existing) user's id, for role grants.
+ * Create a fresh persona; when it already exists, fall back to the roster.
+ */
 async function ensureUser(email: string, password: string): Promise<string> {
+  const id = (await createUserIfNew(email, password)) ?? (await userIdByEmail(email));
+  if (id === null) throw new Error(`user ${email} neither created nor found`);
+  return id;
+}
+
+/** Try to create the user; its id, or null when the school already has it. */
+async function createUserIfNew(email: string, password: string): Promise<string | null> {
   const res = await call("POST", "/api/v1/auth/users", {
     email,
     username: email.split("@")[0],
     password,
   });
-  if (res.status === 201) {
-    const body = (await res.json()) as { id: string };
-    return body.id;
-  }
-  // exists (409) → find it in the list
-  const list = (await (await call("GET", "/api/v1/auth/users")).json()) as {
-    id: string;
-    email: string;
-  }[];
-  const found = list.find((u) => u.email === email);
-  if (!found) throw new Error(`user ${email} neither created nor found`);
-  return found.id;
+  if (res.status !== 201) return null;
+  return ((await res.json()) as { id: string }).id;
+}
+
+/** The id of the school user with this email, or null when absent. */
+async function userIdByEmail(email: string): Promise<string | null> {
+  const list = await listPageItems<{ id: string; email: string }>("/api/v1/auth/users");
+  return (list.find((u) => u.email === email)?.id) ?? null;
 }
 
 async function ensureRoleWith(name: string, permissions: [string, string][]): Promise<string> {
@@ -209,10 +272,9 @@ export async function seedAssessmentWorld(): Promise<SeededWorld> {
 
   // three students (shared across runs), enrolled into the fresh session —
   // enrol_student creates one subject_enrolment per class subject
-  const allStudents = (await (await call("GET", "/api/v1/students?limit=200")).json()) as {
-    id: string;
-    admission_no: string | null;
-  }[];
+  const allStudents = await listPageItems<{ id: string; admission_no: string | null }>(
+    "/api/v1/students?limit=200",
+  );
   const studentIds: string[] = [];
   for (const [first, adm] of [
     ["Ada", "E2E-ADA"],
@@ -337,20 +399,44 @@ export async function loginToken(
   email: string,
   password: string,
 ): Promise<void> {
-  // Tests reuse one page across users (reviewer → admin): a lingering
-  // session makes /login bounce to the dashboard before the form renders.
-  // Sign out through the app itself — the honest path; it revokes the
-  // session server-side AND clears the client tokens.
+  await signOutIfSignedIn(page);
+  await page.goto("/login");
+  await rememberE2EDevice(page);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("heading", { name: "Dashboard" }).waitFor();
+}
+
+/**
+ * Sign out through the app itself — the honest path; it revokes the session
+ * server-side AND clears the client tokens. Tests reuse one page across users
+ * (reviewer → admin): a lingering session would make /login bounce to the
+ * dashboard before the form renders. A no-op when nobody is signed in.
+ */
+async function signOutIfSignedIn(page: import("@playwright/test").Page): Promise<void> {
   const signOut = page.getByRole("button", { name: "Sign out" });
   if (await signOut.isVisible().catch(() => false)) {
     await signOut.click();
     await page.getByLabel("Email").waitFor();
   }
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("heading", { name: "Dashboard" }).waitFor();
+}
+
+/**
+ * Present the E2E run's trusted device (stored identity + server token) so
+ * the browser looks exactly like one returning from a previous session.
+ * Playwright gives each test a fresh, device-less context — a device-less
+ * sign-in is 403 by design, so the runner writes its registered device into
+ * the context's storage before the form posts.
+ */
+async function rememberE2EDevice(page: import("@playwright/test").Page): Promise<void> {
+  await page.evaluate(
+    ({ deviceId, token }: { deviceId: string; token: string | null }) => {
+      localStorage.setItem("markbook.deviceId", deviceId);
+      if (token) localStorage.setItem("markbook.deviceToken", token);
+    },
+    { deviceId: E2E_DEVICE_ID, token: e2eDeviceToken },
+  );
 }
 
 /** Enroll the dev admin in MFA through the API; returns the base32 secret. */

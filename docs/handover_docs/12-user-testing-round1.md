@@ -86,7 +86,7 @@
 | Decision | Owner's choice |
 |---|---|
 | Roles model | **Preset roles + custom** — ship ready-made roles (Administrator, Teacher, Registrar/Bursar, Examiner/Reviewer…), each bundling the right capabilities, PLUS custom role creation and per-user fine-tuning. |
-| Device gating | **Registered devices only** — only devices in the registered/devices list may sign in; any other device is rejected at login. Subsequent approval via Devices. |
+| Device gating | **Registered devices only, identified per-device** — web browsers sign in with a per-browser identity + a **server-issued device token** (API stores only its hash); the **desktop app** signs in with a **machine-bound ID**. Any unregistered device is rejected at login; approval via Devices. |
 | Levels | **Free create/edit/delete** — levels are ordinary admin-managed records; the seeded Nursery/Primary/JSS/SS can be renamed or deleted too. |
 | "Ordinal" | **Relabel to "Order"** — column shows "Order" with helper "lower numbers appear first". |
 
@@ -105,7 +105,7 @@
 | S4 | Student | Student detail page (permission-gated) with detail + links to documents | ☑ 2026-12-23 |
 | AS1 | Assessment | Create-assessment Term/Section dropdowns driven by the form's own session/class | ☑ 2026-12-22 |
 | U1 | User | Preset roles seeded + role assignment works + per-user fine-tuning | ☑ 2026-12-23 |
-| D1 | Device | Login only from registered devices (registered-devices-only) | ☐ |
+| D1 | Device | Login only from registered devices (registered-devices-only) | ☑ 2026-12-24 |
 
 ## Progress log
 
@@ -263,4 +263,100 @@ routes + `is_preset`.
 
 Carried over, still open: **D1** registered-devices-only (needs the owner's call
 on first-device bootstrap), and the fine `assigned`/`own` scope picker.
+
+### 2026-12-24 — fine-grained scope picker (U1 follow-up) + device-gated login (D1)
+
+Two owner rulings drove this batch: "first add the fine grained scope picker,
+then build D1" and, for D1's first-device bootstrap, "first login under a new
+school registers the device".
+
+**Fine-grained scope picker (U1 follow-up, `apps/web`):**
+- `RolesPage` grants can now be scoped **school** (default), **assigned**
+  records, or the actor's **own** records. A `ScopeSelect` drives both the
+  create-role form and the add-permission form; permission chips show their
+  scope inline (`.perm-scope`).
+- Tests: RolesPage **6/6**, web vitest **73/73** `(65 + 7 + 1 modified)`,
+  `tsc --noEmit` clean.
+
+**D1 device-gated login (`apps/api` + `apps/web`):**
+- New migration **0013_device_gating**: `devices.identity` (unique per school)
+  + `devices.pending_approval`, and a new `devices.manage` permission
+  ('Approve or revoke the school's registered devices') seeded to the
+  super-administrator and Administrator preset roles.
+- `LoginRequest.device_id` — the web client now sends its stable per-browser
+  identity on every login (`api/client.ts deviceId()`, persisted in
+  `localStorage`).
+- The gate (in `IdentityService.login`): a device_id with a matching **active**
+  device signs in; when the school has **no active devices at all** (a fresh
+  school, or after the last one was revoked), the browser auto-registers —
+  the owner's first-login bootstrap, applied per log-in so the owner can never
+  be locked out; any other unknown browser is **rejected (403
+  DEVICE_NOT_REGISTERED)** and recorded as a pending device that an
+  administrator approves under Devices.
+- `GET /devices` is scoped by `devices.manage`: a manager sees the whole
+  school (including pending logins), everyone else only their own. New
+  `POST /devices/{id}/approve` requires `devices.manage`. Sync devices
+  (`device_key` offline flow, Phase 7) are untouched — identity and device_key
+  are mutually exclusive.
+- `DevicesPage` shows every login browser with its identity (truncated), an
+  active/pending/revoked badge, a current-browser "you" tag, and an Approve
+  action for managers.
+- Tests: service-layer gate **6/6** (first login registers + repeat passes +
+  user-agnostic + unknown rejected & pending + approve unblocks + missing
+  device_id rejected + revoke-only-device reopens bootstrap + revoked-while-
+  other-active still rejected); HTTP wiring **5/5** (registered signs in,
+  rejected→pending→approve→signs in, manager vs own-device listing, approve
+  needs `devices.manage`, login without device_id rejected). Full API suite
+  green (exit 0; 382 prior + 11 new gate tests), web **77/77**, `tsc --noEmit`
+  clean, ruff clean.
+
+**2026-12-24 — D1 follow-up: device TOKEN + machine-bound identity.** After
+the gate shipped, the owner asked for device identification by device, not by
+browser storage alone — and ruled (after a design discussion) on a **hybrid**:
+_web browsers_ sign in with BOTH their per-browser identity (the lookup/display
+key) and a **server-issued device token**; the _Tauri desktop_ signs in with a
+**machine-bound ID**.
+
+- New migration **0014_device_identity_tokens**: `devices.identity_token_hash
+  BYTEA` — the API stores only the SHA-256 of the token, never the token.
+- `LoginRequest.device_token` / `LoginResponse.device_token`: the token is
+  **minted once** (at first login under a fresh school, or at the first login
+  after admin approval — an approved-but-tokenless device mints on next sign-in)
+  and returned for the client to persist; presented on every later login.
+  A registered device with a missing or wrong token is **rejected (403) with
+  guidance** ("credential missing or wrong — browser data may have been
+  cleared; have an administrator re-approve this device"), so clearing browser
+  storage re-sends the device to pending rather than silently minting a new
+  secret for anyone who can type the identity. Revoked stays revoked; the
+  accepted-token path never re-mints (a stored token keeps working forever).
+- **Client** (`apps/web/src/api/client.ts`): `deviceToken()`/`saveDeviceToken()`
+  persist the token (`markbook.deviceToken` localStorage); login (auth.ts)
+  resolves the identity async and sends the stored token; the Tauri shell is
+  detected via `window.__TAURI_INTERNALS__` and, when present, `invoke`s the new
+  `get_machine_id` Tauri command instead of the random browser id
+  (`/etc/machine-id` on Linux, a persisted random id otherwise).
+- **Desktop** (`apps/desktop/src-tauri/src/lib.rs`): new `get_machine_id`
+  command registered with Tauri — the desktop therefore presents a machine-bound
+  identity at login, so clearing browser data can never orphan the installed app.
+- Tests: gate tests rewritten for the token model — service-layer **6/6** and
+  HTTP **5/5** now cover mint-at-bootstrap, mint-after-approval, token-required
+  (missing AND wrong token both 403), no re-mint on repeat, token-on-correct-
+  device serves any school user; web **80/80** includes new authLogin cases
+  (mint persists, stored token is sent, machine identity used on desktop);
+  `tsc --noEmit` clean, ruff clean. Cargo `check` run with the `~/tauri-deps`
+  env (PKG_CONFIG_PATH += `usr/lib/x86_64-linux-gnu/pkgconfig`,
+  `usr/share/pkgconfig`).
+- Same-day hardening (no owner input needed): `login` split into shape-
+  fitting pieces (`deviceCredential`, `loginBody`, `loginFailure`,
+  `applyLoginSuccess`) so the network seam decides nothing itself; two more
+  service-layer pins — **a revoked device is barred even while presenting its
+  once-valid token**, and the **DB stores exactly sha256(token), never the raw
+  token, and repeat sign-ins never change the hash** — plus an HTTP assertion
+  that `identity_token_hash`/`device_key` never appear in the device list
+  response. Service-layer gate now **8**, HTTP **5**; `get_machine_id` verified
+  against this box's real `/etc/machine-id`.
+
+Not shipped: the running API container/dev DB are untouched — no migration has
+been applied beyond local testcontainers; the owner publishes per the
+standing rule.
 

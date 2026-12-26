@@ -5,7 +5,16 @@
  *
  * Run (runbook):
  *   1. compose dev DB + `scripts/upgrade_dev.py` + `scripts/seed_dev_admin.py`
- *   2. API on :8001, then `npm run e2e` in apps/web (starts Vite itself)
+ *   2. **on a kept DB**: `scripts/seed_e2e_device.py` (pre-approves the
+ *      device — a school that already holds an active device rejects any new
+ *      one until an administrator approves it; a fresh DB needs no step)
+ *   3. API on :8001, then `npm run e2e` in apps/web (starts Vite itself)
+ *
+ * Devices: the whole walk signs in as ONE E2E device (`e2e-runner`) — the
+ * first seeding login mints its server-issued token, which is persisted to
+ * `e2e/.e2e-device-token` (gitignored) so a re-run against the same DB still
+ * presents a trusted device. Delete that file only together with the device's
+ * rows — a registered device can never re-self-approve by design.
  *
  * MFA: seeding enrolls the ADMIN via /users/me/mfa/setup + /verify using
  * the local TOTP helper — the publish step then completes the real
@@ -32,10 +41,7 @@ test.beforeAll(async () => {
 });
 
 test("teacher enters scores in the grid and submits", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(TEACHER.email);
-  await page.getByLabel("Password").fill(TEACHER.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await loginToken(page, TEACHER.email, TEACHER.password);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   await page.goto(`/assessments/${world.assessmentId}/sheet`);
@@ -93,6 +99,11 @@ test("publish demands re-auth with the authenticator code", async ({ page }) => 
 });
 
 test("correction after publish creates a superseding document version", async ({ page }) => {
+  // The superseding v2 rows are minted asynchronously by the document job and
+  // WeasyPrint rendering is CPU-bound (~30-40s for the 3 report-card PDFs on
+  // the 2-core dev box) — the poll below can only outlast that if the test's
+  // own timeout doesn't cut it off first (default is 30s).
+  test.setTimeout(180_000);
   await loginToken(page, "admin@seed.school", "Dev-Admin-2026");
   await page.goto(`/assessments/${world.assessmentId}/sheet`);
   await page.getByRole("button", { name: "Correct results" }).click();

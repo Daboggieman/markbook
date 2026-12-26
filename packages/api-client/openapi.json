@@ -6578,6 +6578,18 @@
               }
             ],
             "title": "Device Id"
+          },
+          "device_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Token"
           }
         },
         "type": "object",
@@ -6620,6 +6632,17 @@
             "type": "boolean",
             "title": "Requires Mfa",
             "default": false
+          },
+          "device_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Token"
           }
         },
         "type": "object",

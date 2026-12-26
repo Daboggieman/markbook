@@ -22,6 +22,11 @@ class LoginRequest(BaseModel):
     # school with no active devices registers this identity, and any other
     # identity is rejected until approved in Devices.
     device_id: str | None = Field(default=None, max_length=64)
+    # Round-1 D1 follow-up: the server-issued device token. A registered
+    # device presents it as its sign-in credential. It is NULL while this
+    # device has been approved but not yet completed a tokenized login, and
+    # on the very first (bootstrap) login of a new school.
+    device_token: str | None = Field(default=None, max_length=64)
 
 
 class LoginResponse(BaseModel):
@@ -32,6 +37,11 @@ class LoginResponse(BaseModel):
     user_id: UUID
     school_id: UUID
     requires_mfa: bool = False
+    # Round-1 D1 follow-up: a freshly minted device token, present only when
+    # this login completed the device's first tokenized sign-in (bootstrap or
+    # first login after an administrator's approval). The client stores it and
+    # presents it on every later login.
+    device_token: str | None = None
 
 
 class RefreshRequest(BaseModel):

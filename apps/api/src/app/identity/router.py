@@ -58,6 +58,7 @@ async def login(
             device_label=body.device_label,
             device_platform=body.device_platform,
             device_id=body.device_id,
+            device_token=body.device_token,
         )
         return response
 
