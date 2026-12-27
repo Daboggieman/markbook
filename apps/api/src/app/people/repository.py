@@ -178,9 +178,7 @@ class PeopleRepository:
 
     # ---- student documents ---------------------------------------------------
 
-    async def create_student_document(
-        self, doc: StudentDocument
-    ) -> StudentDocument:
+    async def create_student_document(self, doc: StudentDocument) -> StudentDocument:
         self._s.add(doc)
         await self._s.flush()
         return doc
@@ -209,9 +207,7 @@ class PeopleRepository:
         )
         return result.scalar_one_or_none()
 
-    async def count_student_documents(
-        self, school_id: UUID, student_id: UUID
-    ) -> int:
+    async def count_student_documents(self, school_id: UUID, student_id: UUID) -> int:
         result = await self._s.execute(
             select(func.count())
             .select_from(StudentDocument)
@@ -222,9 +218,7 @@ class PeopleRepository:
         )
         return int(result.scalar_one())
 
-    async def count_student_passports(
-        self, school_id: UUID, student_id: UUID
-    ) -> int:
+    async def count_student_passports(self, school_id: UUID, student_id: UUID) -> int:
         result = await self._s.execute(
             select(func.count())
             .select_from(StudentDocument)
@@ -236,9 +230,7 @@ class PeopleRepository:
         )
         return int(result.scalar_one())
 
-    async def delete_student_document(
-        self, doc: StudentDocument
-    ) -> None:
+    async def delete_student_document(self, doc: StudentDocument) -> None:
         await self._s.delete(doc)
         await self._s.flush()
 

@@ -30,8 +30,11 @@ async def register_device(
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> schemas.DeviceRegisterResponse:
-    """Register a device for offline work (spec §11.1 step 1). The per-device
-    key comes back ONCE — this response is its only delivery."""
+    """Register a device for offline work (spec §11.1 step 1). A fresh
+    per-device key is returned for the client to keep (shown once, never
+    retrievable again) — today it is informational only: sync requests
+    authenticate with the JWT plus `x-device-id` (server-confirmed active +
+    owned). The key is retained for future offline re-authentication."""
     service = SyncService(session)
     response = await service.register_device(actor=actor, label=body.label, platform=body.platform)
     await session.commit()
@@ -100,9 +103,7 @@ async def revoke_device(
     return {"revoked": True}
 
 
-@router.post(
-    "/devices/{device_id}/approve", response_model=dict[str, bool], status_code=200
-)
+@router.post("/devices/{device_id}/approve", response_model=dict[str, bool], status_code=200)
 async def approve_device(
     device_id: uuid.UUID,
     _key: str = Depends(require_idempotency_key),

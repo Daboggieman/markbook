@@ -199,9 +199,7 @@ class IdentityRepository:
         )
         return len(result.all())
 
-    async def create_pending_device(
-        self, school_id: UUID, user_id: UUID, identity: str
-    ) -> Device:
+    async def create_pending_device(self, school_id: UUID, user_id: UUID, identity: str) -> Device:
         """Record a rejected login's browser so an administrator can approve
         it (round-1 D1). Re-attempting from the same identity is idempotent."""
         existing = await self.get_device_by_identity(school_id, identity)

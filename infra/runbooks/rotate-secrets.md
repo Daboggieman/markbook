@@ -11,7 +11,7 @@ a secret in the repo; `.env` is gitignored.
 | `MARKBOOK_JWT_SECRET` | Access-token signing | Suspected leak; scheduled (≤ 90 days) | Outstanding access tokens fail signature → forced re-login (≤ 15 min impact). Refresh tokens are DB-hash + session-bound, so they keep working |
 | Postgres `markbook_app` / `markbook_ops` passwords | DB roles | Suspected leak; staff change | Restart the API/worker after the role's password changes |
 | `MARKBOOK_S3_SECRET_KEY` | Storage | Suspected leak | Apply to the API/worker env and the storage provider |
-| Device keys | Sync push auth | Per-device, on revocation | The device's next push gets `DEVICE_REVOKED`; its local store wipes (§11.1 step 4) |
+| Device keys | Reserved for offline re-auth (sync today authenticates by JWT + `x-device-id`) | If it ever starts being verified, on revocation | Not yet verified on the wire; rotation is a no-op today |
 
 ## Rotating the JWT secret (the one with app-visible impact)
 

@@ -19,9 +19,7 @@ down_revision = "0012_user_testing_round1_roles"
 
 def upgrade() -> None:
     op.execute("ALTER TABLE devices ADD COLUMN identity VARCHAR(64)")
-    op.execute(
-        "ALTER TABLE devices ADD COLUMN pending_approval BOOLEAN NOT NULL DEFAULT false"
-    )
+    op.execute("ALTER TABLE devices ADD COLUMN pending_approval BOOLEAN NOT NULL DEFAULT false")
     # A browser identity is registered at most once per school.
     op.execute(
         "CREATE UNIQUE INDEX ux_devices_school_identity ON devices (school_id, identity) "

@@ -159,9 +159,7 @@ async def _device_id_of(
     return UUID(str(row[0])), bool(row[1])
 
 
-async def _token_hash_of(
-    maker: async_sessionmaker, school_id: UUID, identity: str
-) -> bytes | None:
+async def _token_hash_of(maker: async_sessionmaker, school_id: UUID, identity: str) -> bytes | None:
     """The stored identity_token_hash (must be the SHA-256, never the raw
     token) for the device, or None when the device has no hash yet."""
     async with maker() as s:
@@ -169,8 +167,7 @@ async def _token_hash_of(
         row = (
             await s.execute(
                 text(
-                    "SELECT identity_token_hash FROM devices "
-                    "WHERE school_id = :s AND identity = :i"
+                    "SELECT identity_token_hash FROM devices WHERE school_id = :s AND identity = :i"
                 ),
                 {"s": str(school_id), "i": identity},
             )
@@ -327,9 +324,7 @@ async def test_revoked_device_rejected_even_with_its_old_token(
     err = await _login_rejected(maker, school, "owner@g.local", "DEV-A", token=token)
     assert err.code == DEVICE_NOT_REGISTERED
     # And it must not mint a fresh token in the process.
-    assert await _token_hash_of(maker, school, "DEV-A") == hashlib.sha256(
-        token.encode()
-    ).digest()
+    assert await _token_hash_of(maker, school, "DEV-A") == hashlib.sha256(token.encode()).digest()
 
 
 async def test_database_stores_only_the_token_hash_never_the_raw_token(

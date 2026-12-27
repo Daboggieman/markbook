@@ -81,8 +81,7 @@ async def _insert_user(
         role = uuid4()
         await conn.execute(
             text(
-                "INSERT INTO roles (id, school_id, name, is_super_admin) "
-                "VALUES (:i, :s, :n, false)"
+                "INSERT INTO roles (id, school_id, name, is_super_admin) VALUES (:i, :s, :n, false)"
             ),
             {"i": str(role), "s": str(SEED_SCHOOL), "n": f"Device manager {uuid4().hex[:8]}"},
         )
@@ -117,7 +116,12 @@ async def _seed_known_device(
             "INSERT INTO devices (id, school_id, user_id, identity) "
             "VALUES (:id, :school, :user, :identity) ON CONFLICT DO NOTHING"
         ),
-        {"id": str(uuid4()), "school": str(SEED_SCHOOL), "user": str(user_id), "identity": identity},
+        {
+            "id": str(uuid4()),
+            "school": str(SEED_SCHOOL),
+            "user": str(user_id),
+            "identity": identity,
+        },
     )
 
 
@@ -135,7 +139,8 @@ async def world(migrated_url: str, monkeypatch):
     app = create_app()
 
     admin_id, teacher_id = uuid4(), uuid4()
-    admin_email, teacher_email = f"gateadmin{uuid4().hex[:8]}@g.local", f"gateteach{uuid4().hex[:8]}@g.local"
+    admin_email = f"gateadmin{uuid4().hex[:8]}@g.local"
+    teacher_email = f"gateteach{uuid4().hex[:8]}@g.local"
     admin_dev = f"ADM-{uuid4().hex[:8]}"
     async with engine.begin() as conn:
         await _insert_user(conn, admin_id, admin_email, is_admin=True)
@@ -196,9 +201,7 @@ async def test_registered_device_signs_in_mints_token_and_requires_it(
     admin_token = body["access_token"]
 
     # Signing in again with the token passes.
-    r = await _login(
-        world, world.admin.email, world.admin.dev, token=body["device_token"]
-    )
+    r = await _login(world, world.admin.email, world.admin.dev, token=body["device_token"])
     assert r.status_code == 200, r.text
 
     # A registered device WITHOUT its token is rejected with clear guidance.

@@ -537,6 +537,17 @@ class TestPush:
         r1, r2 = body["results"]
         assert r1["status"] == "applied" and r2["status"] == "conflict"
 
+    async def test_non_numeric_value_settles_rejected_not_500(self, world) -> None:
+        """A client-sent malformed value must settle the ONE op as `rejected`
+        (§11.3 per-op contract) — never blow up the whole batch as a 500."""
+        w = world
+        bad = _op(w, value="not-a-number")
+        good = _op(w, value="7.00")
+        body = await _push(w, [bad, good])
+        by_key = {r["idempotency_key"]: r for r in body["results"]}
+        assert by_key[bad["idempotency_key"]]["status"] == "rejected"
+        assert by_key[good["idempotency_key"]]["status"] == "applied"
+
 
 # ---- bootstrap and pull (§11.1, §11.5, §14) --------------------------------------
 

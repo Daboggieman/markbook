@@ -479,9 +479,7 @@ class TestStudentUnarchive:
         assert body["version"] == 3
 
         # Back in the active roster:
-        roster = await world.client.get(
-            "/api/v1/students", headers=world.auth(world.admin_token)
-        )
+        roster = await world.client.get("/api/v1/students", headers=world.auth(world.admin_token))
         assert sid in {s["id"] for s in roster.json()["items"]}
 
     async def test_unarchive_requires_matching_version(self, world) -> None:
@@ -593,13 +591,9 @@ class TestStudentDocuments:
             headers=h,
         )
         did = up.json()["document_id"]
-        dele = await world.client.delete(
-            f"/api/v1/students/{sid}/documents/{did}", headers=h
-        )
+        dele = await world.client.delete(f"/api/v1/students/{sid}/documents/{did}", headers=h)
         assert dele.status_code == 204
-        listing = await world.client.get(
-            f"/api/v1/students/{sid}/documents", headers=h
-        )
+        listing = await world.client.get(f"/api/v1/students/{sid}/documents", headers=h)
         assert listing.json() == []
 
     async def test_unknown_student_404_and_gates(self, world, monkeypatch) -> None:

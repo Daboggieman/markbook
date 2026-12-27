@@ -232,9 +232,7 @@ class PeopleService:
             )
         if kind == "passport":
             if await self._repo.count_student_passports(school_id, student_id) >= 1:
-                raise ProblemError(
-                    VALIDATION_ERROR, "A passport image is already uploaded"
-                )
+                raise ProblemError(VALIDATION_ERROR, "A passport image is already uploaded")
 
         doc = StudentDocument(
             school_id=school_id,
@@ -287,7 +285,6 @@ class PeopleService:
         if doc is None:
             raise ProblemError(NOT_FOUND, "Document not found", status=404)
         await self._repo.delete_student_document(doc)
-
 
     async def check_duplicates(
         self, school_id: UUID, data: schemas.DuplicateCheckRequest

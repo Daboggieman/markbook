@@ -223,7 +223,6 @@ class TestRolesLifecycle:
         await engine.dispose()
 
 
-
 PRESET_ROLE_SQL = (
     "INSERT INTO roles (id, school_id, name, is_super_admin, is_preset, description) "
     "VALUES (:i, :s, :n, :sa, true, :d)"
@@ -323,7 +322,8 @@ class TestRoleReshaping:
             assert r.status_code == 201, r.text
             temp = r.json()
             assert sorted(p["code"] for p in temp["permissions"]) == [
-                "reports.view", "students.view"
+                "reports.view",
+                "students.view",
             ]
 
             # rename + describe
@@ -369,7 +369,12 @@ class TestRoleReshaping:
     ) -> None:
         app, engine = _authed_app(monkeypatch, migrated_url)
         school, admin, minion, viewer, preset, sa_role = (
-            uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            uuid4(),
         )
         await _seed(
             migrated_url,
@@ -406,8 +411,11 @@ class TestRoleReshaping:
                 (
                     PRESET_ROLE_SQL,
                     {
-                        "i": preset, "s": school, "n": "Bursar Mk II",
-                        "sa": False, "d": "custom-ish preset",
+                        "i": preset,
+                        "s": school,
+                        "n": "Bursar Mk II",
+                        "sa": False,
+                        "d": "custom-ish preset",
                     },
                 ),
                 (ROLE_SQL, {"i": sa_role, "s": school, "n": "Top Dog", "sa": True}),
@@ -474,25 +482,33 @@ class TestPresetSeeding:
                     assert n > 0, f"{name} has no grants"
 
             registrar = (
-                await conn.execute(
-                    text(
-                        "SELECT rp.permission_code FROM roles r "
-                        "JOIN role_permissions rp ON rp.role_id = r.id "
-                        "WHERE r.school_id = :s AND r.name = 'Registrar'"
-                    ).bindparams(s=seed_school)
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT rp.permission_code FROM roles r "
+                            "JOIN role_permissions rp ON rp.role_id = r.id "
+                            "WHERE r.school_id = :s AND r.name = 'Registrar'"
+                        ).bindparams(s=seed_school)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert "enrolments.create" in registrar
 
             teacher = (
-                await conn.execute(
-                    text(
-                        "SELECT rp.permission_code FROM roles r "
-                        "JOIN role_permissions rp ON rp.role_id = r.id "
-                        "WHERE r.school_id = :s AND r.name = 'Teacher'"
-                    ).bindparams(s=seed_school)
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT rp.permission_code FROM roles r "
+                            "JOIN role_permissions rp ON rp.role_id = r.id "
+                            "WHERE r.school_id = :s AND r.name = 'Teacher'"
+                        ).bindparams(s=seed_school)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert "scores.enter" in teacher
             assert "results.publish" not in teacher
         await engine.dispose()

@@ -129,11 +129,16 @@ def require(
     async def dependency(request: Request) -> Actor:
         actor = await _authenticate(request)
 
-        # The smaller SENSITIVE budget on top of the global default (Phase 8).
-        await check_user_rate_limit(
-            user_id=str(actor.user_id),
-            sensitive=permission in SENSITIVE_PERMISSIONS,
-        )
+        # The smaller SENSITIVE budget on top of the global default (Phase 8):
+        # `_authenticate` already counted this request against the default
+        # bucket, so only a sensitive permission stacks a second, smaller
+        # budget here — a non-sensitive route must NOT draw the default bucket
+        # twice (that would silently halve the configured user_rate_limit).
+        if permission in SENSITIVE_PERMISSIONS:
+            await check_user_rate_limit(
+                user_id=str(actor.user_id),
+                sensitive=True,
+            )
 
         maker = get_sessionmaker()
         async with maker() as session:

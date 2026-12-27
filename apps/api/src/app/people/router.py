@@ -276,9 +276,7 @@ async def list_student_documents(
 ) -> list[schemas.StudentDocumentItem]:
     """The student's uploaded material with time-limited download URLs."""
     service = PeopleService(session)
-    return await service.list_student_documents(
-        actor.school_id, student_id, storage=get_storage()
-    )
+    return await service.list_student_documents(actor.school_id, student_id, storage=get_storage())
 
 
 @router.delete("/students/{student_id}/documents/{document_id}", status_code=204)

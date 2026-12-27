@@ -114,9 +114,7 @@ class AcademicService:
     async def create_level(
         self, school_id: UUID, data: schemas.EducationalLevelCreate
     ) -> EducationalLevel:
-        level = EducationalLevel(
-            school_id=school_id, name=data.name.strip(), ordinal=data.ordinal
-        )
+        level = EducationalLevel(school_id=school_id, name=data.name.strip(), ordinal=data.ordinal)
         try:
             return await self._repo.create_level(level)
         except IntegrityError as exc:
@@ -207,9 +205,7 @@ class AcademicService:
         # section row for that subject is redundant, and offering a subject
         # whole-class when a section already owns it is equally redundant.
         existing = await self._repo.get_class_subject(data.class_id, data.subject_id)
-        if existing is not None and (
-            data.section_id is None or existing.section_id is None
-        ):
+        if existing is not None and (data.section_id is None or existing.section_id is None):
             raise ProblemError(
                 CONFLICT,
                 "That subject is already offered by the class",

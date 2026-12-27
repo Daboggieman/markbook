@@ -15,12 +15,12 @@ write an audit event — every download is audited, not just the publication.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.dependency import get_actor_db, require
-from app.access.service import Actor
+from app.access.dependency import get_actor_db, load_grants, require
+from app.access.service import Actor, authorize
 from app.audit.service import AuditService
 from app.documents import schemas
 from app.documents.service import DocumentService
@@ -118,16 +118,16 @@ async def list_assessment_documents(
 @router.get("/{document_id}/download", response_model=schemas.DownloadResponse)
 async def download_document(
     document_id: UUID,
-    request: Request,
     actor: Actor = Depends(require("reports.view")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.DownloadResponse:
     """A signed, short-lived download URL for a published document.
 
     The permission follows the document's kind: transcripts demand
-    transcripts.generate even when the caller holds reports.view (the
-    require() dependency itself re-checks, its own session and grants).
-    Every download is audited (08-security-and-operations)."""
+    transcripts.generate even when the caller holds reports.view (re-checked
+    against the caller's grants below — the same session and grants the route
+    authenticated with). Every download is audited
+    (08-security-and-operations)."""
     document = await session.scalar(
         select(PublishedDocument).where(
             PublishedDocument.school_id == actor.school_id, PublishedDocument.id == document_id
@@ -138,7 +138,15 @@ async def download_document(
     if document.kind not in DOCUMENT_KINDS:  # pragma: no cover — enum-gated
         raise ProblemError(NOT_FOUND, "Document not found", status=404)
     if document.kind == "transcript":
-        await require("transcripts.generate")(request)
+        # Re-check transcripts.generate against the caller's grants WITHOUT
+        # re-running `require`: the route already authenticated this actor
+        # (and counted the request against the default rate-limit bucket).
+        # A nested require() would call _authenticate again and draw the same
+        # default bucket twice — silently halving the configured per-user
+        # limit for transcript downloads (see dependency.py's rate-limit
+        # comment). load_grants + authorize does the permission re-check.
+        grants = await load_grants(session, actor.user_id)
+        authorize(grants, "transcripts.generate", actor=actor)
 
     from app.documents.storage import get_storage
 

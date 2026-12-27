@@ -146,9 +146,7 @@ async def update_role(
     repo = AccessRepository(session)
     role = await _school_role(repo, role_id, actor.school_id)
     if role.is_super_admin:
-        raise ProblemError(
-            VALIDATION_ERROR, "The Super Admin role cannot be renamed", status=422
-        )
+        raise ProblemError(VALIDATION_ERROR, "The Super Admin role cannot be renamed", status=422)
     name = body.name or role.name
     existing = await repo.roles_for_school(actor.school_id)
     if any(r.id != role_id and r.name == name for r in existing):
@@ -171,10 +169,10 @@ async def delete_role(
     actor: Actor = Depends(require("roles.delete")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> None:
-    """Delete a custom role. Super-admin and preset roles are protected; a
-    role still held by users is deleted with its grants (the users keep the
-    role's current permissions until the next token refresh re-reads them).
-    """
+    """Delete a custom role. Super-admin and preset roles are protected.
+    Because grants are re-read from the database on every request, deleting a
+    role revokes it from its holders IMMEDIATELY (the cascade drops the
+    user-role junctions and the role's permission grants)."""
     repo = AccessRepository(session)
     role = await _school_role(repo, role_id, actor.school_id)
     if role.is_super_admin:
@@ -241,8 +239,15 @@ async def list_user_roles(
     actor: Actor = Depends(require("users.view")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> list[schemas.RoleResponse]:
-    """Roles the user holds — the per-user management screen reads this."""
+    """Roles the user holds — the per-user management screen reads this.
+    The target user must be in the actor's school (RLS would hide foreign
+    rows anyway; this keeps the API surface consistent with assign/revoke)."""
     repo = AccessRepository(session)
+    from app.identity.service import IdentityService
+
+    user = await IdentityService(session).get_user(user_id)
+    if user is None or user.school_id != actor.school_id:
+        raise ProblemError(NOT_FOUND, "User not found", status=404)
     return [schemas.RoleResponse.model_validate(r) for r in await repo.roles_for_user(user_id)]
 
 
@@ -278,7 +283,15 @@ async def revoke_role_from_user(
     actor: Actor = Depends(require("users.edit")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, object]:
-    """Revoke one role grant."""
+    """Revoke one role grant. Both the user and the role must live in the
+    actor's school (RLS would block a foreign grant revoke anyway; this keeps
+    the responses clean instead of a silent no-op)."""
     repo = AccessRepository(session)
+    from app.identity.service import IdentityService
+
+    user = await IdentityService(session).get_user(user_id)
+    if user is None or user.school_id != actor.school_id:
+        raise ProblemError(NOT_FOUND, "User not found", status=404)
+    role = await _school_role(repo, role_id, actor.school_id)
     removed = await repo.unassign_role_from_user(user_id, role_id)
-    return {"removed": removed, "user_id": str(user_id), "role_id": str(role_id)}
+    return {"removed": removed, "user_id": str(user_id), "role_id": str(role.id)}

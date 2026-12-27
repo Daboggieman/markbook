@@ -177,8 +177,7 @@ class IdentityService:
         if identity is None:
             raise ProblemError(
                 DEVICE_NOT_REGISTERED,
-                "No device identity was sent with this sign-in. Sign in from "
-                "a registered device.",
+                "No device identity was sent with this sign-in. Sign in from a registered device.",
                 status=403,
             )
 
@@ -201,9 +200,7 @@ class IdentityService:
                 )
                 minted_token = await self._mint_device_token(device)
             else:
-                await self._repo.create_pending_device(
-                    user.school_id, user.id, identity
-                )
+                await self._repo.create_pending_device(user.school_id, user.id, identity)
                 # The login route (tenant_session) rolls back when we raise,
                 # so commit the pending record FIRST — otherwise the rejected
                 # device would never surface in Devices for an administrator
@@ -288,9 +285,7 @@ class IdentityService:
         later logins) and is never written to the database — the stored hash
         is what login verifies."""
         raw = secrets.token_urlsafe(32)
-        await self._repo.store_identity_token_hash(
-            device, hashlib.sha256(raw.encode()).digest()
-        )
+        await self._repo.store_identity_token_hash(device, hashlib.sha256(raw.encode()).digest())
         return raw
 
     # ---- refresh ----------------------------------------------------------
@@ -555,8 +550,11 @@ class IdentityService:
         platform: str | None,
     ) -> tuple[Device, str]:
         """A DELIBERATE sync device (distinct from login-session devices):
-        registered by the user for offline work, with a per-device key
-        returned ONCE in this response — the only delivery it ever gets."""
+        registered by the user for offline work. A random per-device key is
+        returned in this response and given to the user once — sync requests
+        today authenticate with the JWT + `x-device-id` (active + owned); the
+        key is not yet verified on the wire (retained for future offline
+        re-authentication)."""
         device_key = secrets.token_bytes(32)
         device = Device(
             id=uuid.uuid4(),
@@ -611,9 +609,7 @@ class IdentityService:
             backward=backward,
         )
 
-    async def approve_device(
-        self, *, school_id: uuid.UUID, device_id: uuid.UUID
-    ) -> bool:
+    async def approve_device(self, *, school_id: uuid.UUID, device_id: uuid.UUID) -> bool:
         """Approve a pending login device (round-1 D1, `devices.manage`). The
         approved browser may sign in from its next attempt."""
         device = await self._repo.get_device_by_id(device_id)

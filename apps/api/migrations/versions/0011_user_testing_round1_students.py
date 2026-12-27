@@ -49,9 +49,7 @@ def upgrade() -> None:
         """
     )
     op.execute("CREATE INDEX ix_student_documents_school_id ON student_documents (school_id)")
-    op.execute(
-        "CREATE INDEX ix_student_documents_student_id ON student_documents (student_id)"
-    )
+    op.execute("CREATE INDEX ix_student_documents_student_id ON student_documents (student_id)")
     op.execute("ALTER TABLE student_documents ENABLE ROW LEVEL SECURITY")
     op.execute(
         "CREATE POLICY student_documents_tenant_isolation ON student_documents "
@@ -82,9 +80,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(
-        "DELETE FROM role_permissions WHERE permission_code = 'students.view_details'"
-    )
+    op.execute("DELETE FROM role_permissions WHERE permission_code = 'students.view_details'")
     op.execute("DELETE FROM permissions WHERE code = 'students.view_details'")
     op.execute("DROP TABLE IF EXISTS student_documents")
     op.execute("DROP TYPE IF EXISTS studentdocumentkind")

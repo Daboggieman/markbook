@@ -184,9 +184,7 @@ class AcademicRepository:
         await self._s.flush()
         return class_subject
 
-    async def get_class_subject(
-        self, class_id: UUID, subject_id: UUID
-    ) -> ClassSubject | None:
+    async def get_class_subject(self, class_id: UUID, subject_id: UUID) -> ClassSubject | None:
         """Any row for (class, subject) — whole-class or any section. Used to
         keep the whole-class vs section offer set overlap-free."""
         result = await self._s.execute(

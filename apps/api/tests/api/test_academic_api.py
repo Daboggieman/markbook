@@ -682,10 +682,7 @@ class TestEnrolmentSectionScope:
             return int(
                 (
                     await s.execute(
-                        text(
-                            "SELECT count(*) FROM subject_enrolments "
-                            "WHERE enrolment_id = :e"
-                        ),
+                        text("SELECT count(*) FROM subject_enrolments WHERE enrolment_id = :e"),
                         {"e": enrolment_id},
                     )
                 ).scalar()
@@ -756,6 +753,7 @@ class TestEnrolmentSectionScope:
         assert r.status_code == 201
         return r.json()["id"]
 
+
 class TestEnrolmentGate:
     """U1: POST /enrolments is OR(academic.manage, enrolments.create) — a
     Registrar holding only the dedicated code can enrol without the academic
@@ -783,8 +781,10 @@ class TestEnrolmentGate:
                 "is_super_admin, status, token_version, failed_login_count) "
                 "VALUES (:i, :s, :e, :u, 'x', false, 'active', 1, 0)",
                 {
-                    "i": none_user, "s": school,
-                    "e": "n@gate.local", "u": "nobody",
+                    "i": none_user,
+                    "s": school,
+                    "e": "n@gate.local",
+                    "u": "nobody",
                 },
             ),
             (
