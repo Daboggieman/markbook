@@ -21,6 +21,14 @@ import {
   Loading,
   Panel,
 } from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
+import {
+  BulkBar,
+  runEach,
+  SelectAllCheckbox,
+  SelectRowCheckbox,
+  useRowSelection,
+} from "../components/selection";
 import { unwrap, useApiQuery, type QueryState } from "../hooks/useApiQuery";
 import { fmtDate } from "../lib/date";
 
@@ -33,6 +41,23 @@ type Subject = components["schemas"]["SubjectResponse"];
 type ClassSubject = components["schemas"]["ClassSubjectResponse"];
 
 const dateOrNull = (v: string): string | null => (v === "" ? null : v);
+
+/** Shared G2 delete flow: confirm, then call the guarded DELETE (a 409 comes
+ * back as the API's own "X in use — …" message, shown verbatim), then reload. */
+async function runDelete(
+  call: () => Promise<unknown>,
+  what: string,
+  reload: () => void,
+): Promise<void> {
+  if (!window.confirm(`Delete ${what}?`)) return;
+  try {
+    // 204: no body — unwrap() would throw EMPTY on success.
+    await call();
+    reload();
+  } catch (err) {
+    window.alert(problemMessage(err));
+  }
+}
 
 /**
  * One inline create form. `children` are the Field inputs (uncontrolled —
@@ -87,6 +112,7 @@ function SessionsPanel({ canManage }: { canManage: boolean }) {
     [],
   );
   const [selected, setSelected] = useState<string | null>(null);
+  const sel = useRowSelection(q.data ?? []);
   return (
     <>
       <Panel title="Academic sessions">
@@ -125,22 +151,87 @@ function SessionsPanel({ canManage }: { canManage: boolean }) {
         {q.error && <ErrorBanner message={q.error} />}
         {q.data && q.data.length === 0 && <Empty label="No sessions yet." />}
         {q.data && q.data.length > 0 && (
-          <DataTable headers={["Name", "Dates", "Current", ""]}>
-            {q.data.map((s: Session) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
+          <>
+            {canManage && (
+              <BulkBar
+                ids={[...sel.selected]}
+                onClear={sel.clear}
+                actions={[
+                  {
+                    label: "Delete selected sessions",
+                    danger: true,
+                    confirm: `Delete ${[...sel.selected].length} session(s)? Terms under them must be removed first.`,
+                    run: (ids) =>
+                      runEach(
+                        (id) =>
+                          api.DELETE(
+                            "/api/v1/academic-sessions/{session_id}",
+                            { params: { path: { session_id: id } } },
+                          ),
+                        ids,
+                      ).then(() => q.reload()),
+                  },
+                ]}
+              />
+            )}
+            <DataTable
+              headers={[
+                <SelectAllCheckbox
+                  key="sel"
+                  allSelected={sel.allSelected}
+                  onToggle={sel.toggleAll}
+                />,
+                "Name",
+                "Dates",
+                "Current",
+                "",
+              ]}
+            >
+              {q.data.map((s: Session) => (
+                <tr key={s.id}>
+                  <td>
+                    <SelectRowCheckbox
+                      id={s.id}
+                      checked={sel.selected.has(s.id)}
+                      onToggle={() => sel.toggle(s.id)}
+                      label={`Select ${s.name}`}
+                    />
+                  </td>
+                  <td>{s.name}</td>
                 <td>
                   {fmtDate(s.start_date) || "—"} → {fmtDate(s.end_date) || "—"}
                 </td>
                 <td>{s.is_current ? "✓" : ""}</td>
-                <td>
+              <td className="row-actions">
                   <button type="button" onClick={() => setSelected(s.id)}>
                     Terms
                   </button>
+                  {canManage && (
+                    <RowMenu
+                      label="Session actions"
+                      items={[
+                        {
+                          label: "Delete session",
+                          danger: true,
+                          onSelect: () =>
+                            runDelete(
+                              () =>
+                                api.DELETE(
+                                  "/api/v1/academic-sessions/{session_id}",
+                                  { params: { path: { session_id: s.id } } },
+                                ),
+                              `session "${s.name}"`,
+                              q.reload,
+                            ),
+                        },
+                      ]}
+                    />
+                  )}
                 </td>
               </tr>
             ))}
           </DataTable>
+          </>
         )}
       </Panel>
       {selected && <TermsPanel sessionId={selected} canManage={canManage} />}
@@ -321,33 +412,34 @@ function LevelsAndClassesPanel({
                 <td>{l.name}</td>
                 <td>{l.ordinal}</td>
                 <td className="row-actions">
-                  <button
-                    type="button"
-                    disabled={!canManage}
-                    onClick={() => setEditing(l.id)}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-danger"
-                    disabled={!canManage}
-                    onClick={async () => {
-                      if (!window.confirm(`Delete level "${l.name}"? Classes under it must be removed first.`)) return;
-                      try {
-                        // 204: no body — unwrap() would throw EMPTY on success.
-                        await api.DELETE("/api/v1/educational-levels/{level_id}", {
-                          params: { path: { level_id: l.id } },
-                        });
-                        if (levelId === l.id) setLevelId(null);
-                        levelsQ.reload();
-                      } catch (err) {
-                        window.alert(problemMessage(err));
-                      }
-                    }}
-                  >
-                    Delete
-                  </button>
+                  {canManage && (
+                    <RowMenu
+                      label="Level actions"
+                      items={[
+                        {
+                          label: "Rename…",
+                          onSelect: () => setEditing(l.id),
+                        },
+                        {
+                          label: "Delete level",
+                          danger: true,
+                          onSelect: () =>
+                            runDelete(
+                              () =>
+                                api.DELETE(
+                                  "/api/v1/educational-levels/{level_id}",
+                                  { params: { path: { level_id: l.id } } },
+                                ),
+                              `level "${l.name}" (classes under it must be removed first)`,
+                              () => {
+                                if (levelId === l.id) setLevelId(null);
+                                levelsQ.reload();
+                              },
+                            ),
+                        },
+                      ]}
+                    />
+                  )}
                 </td>
               </tr>
             ),
@@ -426,10 +518,30 @@ function LevelsAndClassesPanel({
             <tr key={c.id}>
               <td>{c.name}</td>
               <td>{c.ordinal ?? "—"}</td>
-              <td>
+              <td className="row-actions">
                 <button type="button" onClick={() => onClassSelected(c.id)}>
                   Sections / subjects
                 </button>
+                {canManage && (
+                  <RowMenu
+                    label="Class actions"
+                    items={[
+                      {
+                        label: "Delete class",
+                        danger: true,
+                        onSelect: () =>
+                          runDelete(
+                            () =>
+                              api.DELETE("/api/v1/classes/{class_id}", {
+                                params: { path: { class_id: c.id } },
+                              }),
+                            `class "${c.name}" (enrolled students must move first)`,
+                            classesQ.reload,
+                          ),
+                      },
+                    ]}
+                  />
+                )}
               </td>
             </tr>
           ))}
@@ -501,10 +613,32 @@ function ClassDetailPanel({
           <Empty label="No sections yet — sections are optional." />
         )}
         {sectionsQ.data && sectionsQ.data.length > 0 && (
-          <DataTable headers={["Name"]}>
+          <DataTable headers={["Name", ""]}>
             {sectionsQ.data.map((s: Section) => (
               <tr key={s.id}>
                 <td>{s.name}</td>
+                <td className="row-actions">
+                  {canManage && (
+                    <RowMenu
+                      label="Section actions"
+                      items={[
+                        {
+                          label: "Delete section",
+                          danger: true,
+                          onSelect: () =>
+                            runDelete(
+                              () =>
+                                api.DELETE("/api/v1/sections/{section_id}", {
+                                  params: { path: { section_id: s.id } },
+                                }),
+                              `section "${s.name}" (its subject offers must be removed first)`,
+                              sectionsQ.reload,
+                            ),
+                        },
+                      ]}
+                    />
+                  )}
+                </td>
               </tr>
             ))}
           </DataTable>
@@ -567,12 +701,35 @@ function ClassDetailPanel({
           <Empty label="No subjects assigned." />
         )}
         {csQ.data && csQ.data.length > 0 && (
-          <DataTable headers={["Subject", "Offered to", "Optional"]}>
+          <DataTable headers={["Subject", "Offered to", "Optional", ""]}>
             {csQ.data.map((cs: ClassSubject) => (
               <tr key={cs.id}>
                 <td>{subjectName(cs.subject_id)}</td>
                 <td>{sectionName(cs.section_id)}</td>
                 <td>{cs.is_optional ? "✓" : ""}</td>
+                <td className="row-actions">
+                  {canManage && (
+                    <RowMenu
+                      label="Class subject actions"
+                      items={[
+                        {
+                          label: "Remove offer",
+                          danger: true,
+                          onSelect: () =>
+                            runDelete(
+                              () =>
+                                api.DELETE(
+                                  "/api/v1/class-subjects/{class_subject_id}",
+                                  { params: { path: { class_subject_id: cs.id } } },
+                                ),
+                              "this subject offer (enrolled students must move first)",
+                              csQ.reload,
+                            ),
+                        },
+                      ]}
+                    />
+                  )}
+                </td>
               </tr>
             ))}
           </DataTable>
@@ -589,6 +746,7 @@ function SubjectsPanel({
   canManage: boolean;
   subjectsQ: QueryState<Subject[]>;
 }) {
+  const sel = useRowSelection(subjectsQ.data ?? []);
   return (
     <Panel title="Subjects">
       <CreateForm
@@ -620,14 +778,78 @@ function SubjectsPanel({
         <Empty label="No subjects yet." />
       )}
       {subjectsQ.data && subjectsQ.data.length > 0 && (
-        <DataTable headers={["Name", "Code"]}>
-          {subjectsQ.data.map((s: Subject) => (
-            <tr key={s.id}>
-              <td>{s.name}</td>
+        <>
+          {canManage && (
+            <BulkBar
+              ids={[...sel.selected]}
+              onClear={sel.clear}
+              actions={[
+                {
+                  label: "Delete selected subjects",
+                  danger: true,
+                  confirm: `Delete ${[...sel.selected].length} subject(s)? Students enrolled in them must move first.`,
+                  run: (ids) =>
+                    runEach(
+                      (id) =>
+                        api.DELETE("/api/v1/subjects/{subject_id}", {
+                          params: { path: { subject_id: id } },
+                        }),
+                      ids,
+                    ).then(() => subjectsQ.reload()),
+                },
+              ]}
+            />
+          )}
+          <DataTable
+            headers={[
+              <SelectAllCheckbox
+                key="sel"
+                allSelected={sel.allSelected}
+                onToggle={sel.toggleAll}
+              />,
+              "Name",
+              "Code",
+              "",
+            ]}
+          >
+            {subjectsQ.data.map((s: Subject) => (
+              <tr key={s.id}>
+                <td>
+                  <SelectRowCheckbox
+                    id={s.id}
+                    checked={sel.selected.has(s.id)}
+                    onToggle={() => sel.toggle(s.id)}
+                    label={`Select ${s.name}`}
+                  />
+                </td>
+                <td>{s.name}</td>
               <td>{s.code ?? "—"}</td>
+              <td className="row-actions">
+                {canManage && (
+                  <RowMenu
+                    label="Subject actions"
+                    items={[
+                      {
+                        label: "Delete subject",
+                        danger: true,
+                        onSelect: () =>
+                          runDelete(
+                            () =>
+                              api.DELETE("/api/v1/subjects/{subject_id}", {
+                                params: { path: { subject_id: s.id } },
+                              }),
+                            `subject "${s.name}" (students enrolled in it must move first)`,
+                            subjectsQ.reload,
+                          ),
+                      },
+                    ]}
+                  />
+                )}
+              </td>
             </tr>
           ))}
         </DataTable>
+        </>
       )}
     </Panel>
   );

@@ -24,6 +24,13 @@ import {
 } from "../components/ui";
 import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap } from "../hooks/useApiQuery";
+import {
+  BulkBar,
+  runEach,
+  SelectAllCheckbox,
+  SelectRowCheckbox,
+  useRowSelection,
+} from "../components/selection";
 import { fmtDate, fmtDateTime } from "../lib/date";
 
 type DeviceItem = components["schemas"]["DeviceListItem"];
@@ -50,6 +57,7 @@ export function DevicesPage() {
     };
     return unwrap(api.GET("/api/v1/sync/devices", { params: { query } }));
   }, []);
+  const sel = useRowSelection(devicesQ.page.items);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -192,8 +200,42 @@ export function DevicesPage() {
           <Empty label="No devices registered yet." />
         ) : (
           <>
+            {canManage && (
+              <BulkBar
+                ids={[...sel.selected]}
+                onClear={sel.clear}
+                actions={[
+                  {
+                    label: "Revoke selected",
+                    danger: true,
+                    confirm: `Revoke ${[...sel.selected].length} device(s)? Each wipes its local data on next contact.`,
+                    run: (ids) =>
+                      runEach(
+                        (id) =>
+                          api.POST(
+                            "/api/v1/sync/devices/{device_id}/revoke",
+                            {
+                              params: {
+                                header: {
+                                  "Idempotency-Key": newIdempotencyKey(),
+                                },
+                                path: { device_id: id },
+                              },
+                            },
+                          ),
+                        ids,
+                      ).then(() => devicesQ.reload()),
+                  },
+                ]}
+              />
+            )}
             <DataTable
               headers={[
+                <SelectAllCheckbox
+                  key="sel"
+                  allSelected={sel.allSelected}
+                  onToggle={sel.toggleAll}
+                />,
                 "Device",
                 "Registered",
                 "Last seen",
@@ -203,6 +245,14 @@ export function DevicesPage() {
             >
               {devices.map((d: DeviceItem) => (
                 <tr key={d.id}>
+                  <td>
+                    <SelectRowCheckbox
+                      id={d.id}
+                      checked={sel.selected.has(d.id)}
+                      onToggle={() => sel.toggle(d.id)}
+                      label={`Select ${d.label ?? d.identity?.slice(0, 8) ?? d.id}`}
+                    />
+                  </td>
                   <td>
                     <span className="device-label">
                       {d.label ?? (d.identity ? "Browser" : "—")}

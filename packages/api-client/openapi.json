@@ -2493,6 +2493,191 @@
         }
       }
     },
+    "/api/v1/academic-sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Session",
+        "description": "Guarded delete (G2): 409 while terms or enrolments reference it.",
+        "operationId": "delete_session_api_v1_academic_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/classes/{class_id}": {
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Class",
+        "description": "Guarded delete (G2): 409 while any enrolment references the class.",
+        "operationId": "delete_class_api_v1_classes__class_id__delete",
+        "parameters": [
+          {
+            "name": "class_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Class Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sections/{section_id}": {
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Section",
+        "description": "Guarded delete (G2): 409 while enrolments or offered class-subjects\nreference the section.",
+        "operationId": "delete_section_api_v1_sections__section_id__delete",
+        "parameters": [
+          {
+            "name": "section_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Section Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/subjects/{subject_id}": {
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Subject",
+        "description": "Guarded delete (G2): 409 while any student is enrolled in it.",
+        "operationId": "delete_subject_api_v1_subjects__subject_id__delete",
+        "parameters": [
+          {
+            "name": "subject_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Subject Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/class-subjects/{class_subject_id}": {
+      "delete": {
+        "tags": [
+          "academic"
+        ],
+        "summary": "Delete Class Subject",
+        "description": "Guarded delete (G2): 409 while any student is enrolled in it.",
+        "operationId": "delete_class_subject_api_v1_class_subjects__class_subject_id__delete",
+        "parameters": [
+          {
+            "name": "class_subject_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Class Subject Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/enrolments": {
       "post": {
         "tags": [
@@ -2957,7 +3142,7 @@
           "assessment"
         ],
         "summary": "Create Assessment",
-        "description": "One result set per (term, class, section, subject); the template\nversion must be active.",
+        "description": "One result set per (term, class, section, subject); a chosen template\nversion must be active, but choosing one is optional (owner brief).",
         "operationId": "create_assessment_api_v1_assessments_post",
         "parameters": [
           {
@@ -3200,6 +3385,43 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/assessments/{assessment_id}": {
+      "delete": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Delete Assessment",
+        "description": "Guarded delete (G2): 409 while scores/results history exists.\n`assessments.manage` is the gate \u2014 deleting an assessment is an admin act.",
+        "operationId": "delete_assessment_api_v1_assessments__assessment_id__delete",
+        "parameters": [
+          {
+            "name": "assessment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Assessment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",

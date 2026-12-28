@@ -239,6 +239,67 @@ async def create_class_subject(
     return schemas.ClassSubjectResponse.model_validate(row)
 
 
+@router.delete("/academic-sessions/{session_id}", status_code=204)
+async def delete_session(
+    session_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while terms or enrolments reference it."""
+    service = AcademicService(session)
+    await service.delete_session(actor.school_id, session_id)
+    await session.commit()
+
+
+@router.delete("/classes/{class_id}", status_code=204)
+async def delete_class(
+    class_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while any enrolment references the class."""
+    service = AcademicService(session)
+    await service.delete_class(actor.school_id, class_id)
+    await session.commit()
+
+
+@router.delete("/sections/{section_id}", status_code=204)
+async def delete_section(
+    section_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while enrolments or offered class-subjects
+    reference the section."""
+    service = AcademicService(session)
+    await service.delete_section(actor.school_id, section_id)
+    await session.commit()
+
+
+@router.delete("/subjects/{subject_id}", status_code=204)
+async def delete_subject(
+    subject_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while any student is enrolled in it."""
+    service = AcademicService(session)
+    await service.delete_subject(actor.school_id, subject_id)
+    await session.commit()
+
+
+@router.delete("/class-subjects/{class_subject_id}", status_code=204)
+async def delete_class_subject(
+    class_subject_id: UUID,
+    actor: Actor = Depends(require("academic.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while any student is enrolled in it."""
+    service = AcademicService(session)
+    await service.delete_class_subject(actor.school_id, class_subject_id)
+    await session.commit()
+
+
 # ---- enrolments / teacher assignments ------------------------------------------
 
 

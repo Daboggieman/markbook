@@ -45,15 +45,24 @@ test("teacher enters scores in the grid and submits", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 
   await page.goto(`/assessments/${world.assessmentId}/sheet`);
-  // keyboard entry: focus the first CA1 cell, replace its value, Enter walks
-  // down (fill() replaces — keyboard.type would append to the seeded value)
-  const firstCell = page.getByLabel(new RegExp(`${world.rows[0]!.student_name} First CA`));
-  await firstCell.fill("9");
-  await firstCell.press("Enter");
-  const secondCell = page.getByLabel(new RegExp(`${world.rows[1]!.student_name} First CA`));
-  await expect(secondCell).toBeFocused();
-  await secondCell.fill("8");
-  await page.getByRole("button", { name: /Save \d+ change/ }).click();
+  // The E4 grid is the x-data-spreadsheet widget: cells are drawn on a
+  // canvas, so entry is canvas-click + keystrokes. Cell (ri, ci) sits at a
+  // fixed pixel grid (index gutter 60px, 100px columns, 25px rows, 25px
+  // header) inside the overlay; row 1 = first student, column 1 = component
+  // CA1. Typing a digit replaces the selected cell (the widget's
+  // dataSetCellText behaves like old-Excel overwrite); Enter commits and
+  // walks the selection down.
+  const overlay = page.locator(".excel-sheet-shell .x-spreadsheet-overlayer");
+  await expect(overlay).toBeVisible();
+  const clickCell = (ri: number, ci: number) =>
+    overlay.click({ position: { x: 60 + ci * 100 + 50, y: 25 + ri * 25 + 12.5 } });
+
+  await clickCell(1, 1); // student 1, First CA (CA1)
+  await page.keyboard.type("9");
+  await page.keyboard.press("Enter"); // commit, selection moves down a row
+  await page.keyboard.type("7"); // student 2, First CA
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /Save 2 changes/ }).click();
   await expect(page.getByRole("button", { name: "Submit for review" })).toBeVisible();
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByText("submitted", { exact: true })).toBeVisible();

@@ -22,6 +22,14 @@ import {
   Panel,
   Pager,
 } from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
+import {
+  BulkBar,
+  runEach,
+  SelectAllCheckbox,
+  SelectRowCheckbox,
+  useRowSelection,
+} from "../components/selection";
 import { usePagedQuery } from "../hooks/usePagedQuery";
 import { fmtDate } from "../lib/date";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
@@ -45,8 +53,37 @@ const dobToIso = (v: FormDataEntryValue | null): string | null => {
   return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
 };
 
-/** Local copy of AcademicPage's CreateForm (module-private by design). */
-function CreateForm({
+/** Shared G2 archive/unarchive: POSTs the student's version, reloads, and
+ * surfaces any guard refusal (e.g. the student is mid-session) as a row error. */
+const toggleStatus = async (
+  op: "archive" | "unarchive",
+  s: Student,
+  reload: () => void,
+  setRowError: (msg: string | null) => void,
+): Promise<void> => {
+  setRowError(null);
+  try {
+    await unwrap(
+      api.POST(
+        op === "archive"
+          ? "/api/v1/students/{student_id}/archive"
+          : "/api/v1/students/{student_id}/unarchive",
+        {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { student_id: s.id },
+          },
+          body: { version: s.version },
+        },
+      ),
+    );
+    reload();
+  } catch (err) {
+    setRowError(problemMessage(err));
+  }
+};
+
+/** Local copy of AcademicPage's CreateForm (module-private by design). */function CreateForm({
   can,
   submitLabel,
   onSubmit,
@@ -456,6 +493,43 @@ function StudentsPageInner() {
     },
     [q, status, sessionId, classId],
   );
+  const sel = useRowSelection(listQ.page.items);
+  const studentById = (id: string): Student | undefined =>
+    listQ.page.items.find((s) => s.id === id);
+  const bulkArchive = (ids: string[]): Promise<void> => {
+    const targets = ids.filter(
+      (id) => studentById(id)?.status === "active",
+    );
+    if (targets.length === 0) return Promise.resolve();
+    return runEach(
+      (id) =>
+        api.POST("/api/v1/students/{student_id}/archive", {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { student_id: id },
+          },
+          body: { version: studentById(id)?.version ?? 1 },
+        }),
+      targets,
+    ).then(() => listQ.reload());
+  };
+  const bulkUnarchive = (ids: string[]): Promise<void> => {
+    const targets = ids.filter(
+      (id) => studentById(id)?.status === "archived",
+    );
+    if (targets.length === 0) return Promise.resolve();
+    return runEach(
+      (id) =>
+        api.POST("/api/v1/students/{student_id}/unarchive", {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { student_id: id },
+          },
+          body: { version: studentById(id)?.version ?? 1 },
+        }),
+      targets,
+    ).then(() => listQ.reload());
+  };
   return (
     <section>
       <h2>Students</h2>
@@ -514,11 +588,56 @@ function StudentsPageInner() {
         )}
         {listQ.page.items.length > 0 && (
           <>
+            <BulkBar
+              ids={[...sel.selected]}
+              onClear={sel.clear}
+              actions={[
+                ...(canArchive
+                  ? [
+                      {
+                        label: "Archive selected",
+                        danger: true,
+                        confirm: `Archive ${[...sel.selected].length} student(s)? They stop appearing in new sessions but their history is kept.`,
+                        run: bulkArchive,
+                      },
+                    ]
+                  : []),
+                ...(canEdit
+                  ? [
+                      {
+                        label: "Unarchive selected",
+                        confirm: `Unarchive ${[...sel.selected].length} student(s)?`,
+                        run: bulkUnarchive,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             <DataTable
-              headers={["Name", "Admission no.", "Sex", "DOB", "Status", ""]}
+              headers={[
+                <SelectAllCheckbox
+                  key="sel"
+                  allSelected={sel.allSelected}
+                  onToggle={sel.toggleAll}
+                />,
+                "Name",
+                "Admission no.",
+                "Sex",
+                "DOB",
+                "Status",
+                "",
+              ]}
             >
               {listQ.page.items.map((s: Student) => (
                 <tr key={s.id}>
+                  <td>
+                    <SelectRowCheckbox
+                      id={s.id}
+                      checked={sel.selected.has(s.id)}
+                      onToggle={() => sel.toggle(s.id)}
+                      label={`Select ${s.first_name} ${s.last_name}`}
+                    />
+                  </td>
                   <td>
                     {canViewDetails ? (
                       <Link to={`/students/${s.id}`}>
@@ -540,77 +659,51 @@ function StudentsPageInner() {
                   </td>
                   <td>{fmtDate(s.dob) || "—"}</td>
                   <td>{s.status}</td>
-                  <td>
-                    {s.status === "active" && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setOpen(open === s.id ? null : s.id)}
-                        >
-                          Enrol / guardians
-                        </button>{" "}
-                        {canArchive && (
-                          <button
-                            type="button"
-                            className="btn-danger"
-                            onClick={async () => {
-                              setRowError(null);
-                              try {
-                                await unwrap(
-                                  api.POST(
-                                    "/api/v1/students/{student_id}/archive",
-                                    {
-                                      params: {
-                                        header: {
-                                          "Idempotency-Key":
-                                            newIdempotencyKey(),
-                                        },
-                                        path: { student_id: s.id },
-                                      },
-                                      body: { version: s.version },
-                                    },
-                                  ),
-                                );
-                                listQ.reload();
-                              } catch (err) {
-                                setRowError(problemMessage(err));
-                              }
-                            }}
-                          >
-                            Archive
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {s.status === "archived" && canEdit && (
+                  <td className="row-actions">
+                    {s.status === "active" ? (
                       <button
                         type="button"
-                        onClick={async () => {
-                          setRowError(null);
-                          try {
-                            await unwrap(
-                              api.POST(
-                                "/api/v1/students/{student_id}/unarchive",
-                                {
-                                  params: {
-                                    header: {
-                                      "Idempotency-Key":
-                                        newIdempotencyKey(),
-                                    },
-                                    path: { student_id: s.id },
-                                  },
-                                  body: { version: s.version },
-                                },
-                              ),
-                            );
-                            listQ.reload();
-                          } catch (err) {
-                            setRowError(problemMessage(err));
-                          }
-                        }}
+                        onClick={() => setOpen(open === s.id ? null : s.id)}
                       >
-                        Unarchive
+                        Enrol / guardians
                       </button>
+                    ) : (
+                      <></>
+                    )}
+                    {s.status === "active" && canArchive && (
+                      <RowMenu
+                        label="Student actions"
+                        items={[
+                          {
+                            label: "Archive student",
+                            danger: true,
+                            onSelect: () =>
+                              toggleStatus(
+                                "archive",
+                                s,
+                                listQ.reload,
+                                setRowError,
+                              ),
+                          },
+                        ]}
+                      />
+                    )}
+                    {s.status === "archived" && canEdit && (
+                      <RowMenu
+                        label="Student actions"
+                        items={[
+                          {
+                            label: "Unarchive student",
+                            onSelect: () =>
+                              toggleStatus(
+                                "unarchive",
+                                s,
+                                listQ.reload,
+                                setRowError,
+                              ),
+                          },
+                        ]}
+                      />
                     )}
                   </td>
                 </tr>

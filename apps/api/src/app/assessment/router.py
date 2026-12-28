@@ -183,6 +183,19 @@ async def get_score_sheet(
     return await service.get_sheet(actor.school_id, assessment_id)
 
 
+@router.delete("/assessments/{assessment_id}", status_code=204)
+async def delete_assessment(
+    assessment_id: UUID,
+    actor: Actor = Depends(require("assessments.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while scores/results history exists.
+    `assessments.manage` is the gate — deleting an assessment is an admin act."""
+    service = AssessmentService(session)
+    await service.delete_assessment(actor.school_id, assessment_id)
+    await session.commit()
+
+
 # ---- scores ------------------------------------------------------------------------
 
 

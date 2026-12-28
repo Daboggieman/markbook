@@ -437,6 +437,17 @@ button.btn-danger:hover:not(:disabled) {
   flex: none;
 }
 
+/* --- excel-style score sheet shell (owner brief E4) --- */
+
+.excel-sheet-shell {
+  height: min(64vh, 540px);
+  margin: 0.5rem 0 0.9rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
 /* --- forms --- */
 
 .inline-form {
@@ -1033,4 +1044,77 @@ button.btn-mini:hover:not(:disabled) {
   * {
     transition: none !important;
   }
+}
+
+.row-menu {
+  position: relative;
+  display: inline-block;
+}
+
+.row-menu-toggle {
+  border: 1px solid var(--border, #bbb);
+  background: none;
+  line-height: 1;
+  border-radius: 0.3rem;
+  min-width: 2rem;
+  padding: 0.25rem 0.4rem;
+  cursor: pointer;
+}
+
+.row-menu-pop {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 20;
+  min-width: 11rem;
+  margin-top: 0.25rem;
+  padding: 0.25rem;
+  background: var(--panel-bg, #fff);
+  border: 1px solid var(--border, #bbb);
+  border-radius: 0.4rem;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.row-menu-item {
+  text-align: left;
+  width: 100%;
+  padding: 0.4rem 0.6rem;
+  border: none;
+  background: none;
+  cursor: pointer;
+  border-radius: 0.25rem;
+}
+
+.row-menu-item:hover:not(:disabled) {
+  background: var(--panel-border, rgba(0, 0, 0, 0.08));
+}
+
+.row-menu-item.btn-danger {
+  color: #b3261e;
+}
+
+.bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.5rem;
+  margin: 0.5rem 0;
+  border: 1px solid var(--border, #bbb);
+  border-radius: 0.4rem;
+  background: var(--panel-bg, #fff);
+}
+
+.bulk-bar strong {
+  margin-right: 0.25rem;
+}
+
+.data-table th input[type="checkbox"],
+.data-table td input[type="checkbox"] {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--brand);
 }

@@ -57,20 +57,23 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
   );
 }
 
-/** Plain table with fixed column alignment; rows come from the caller. */
+/** Plain table with fixed column alignment; rows come from the caller.
+ * Headers may be nodes (e.g. the G1 select-all checkbox); keys are
+ * positional so repeated headers (like the trailing action column "") never
+ * collide. */
 export function DataTable({
   headers,
   children,
 }: {
-  headers: string[];
+  headers: ReactNode[];
   children: ReactNode;
 }) {
   return (
     <table className="data-table">
       <thead>
         <tr>
-          {headers.map((h) => (
-            <th key={h}>{h}</th>
+          {headers.map((h, i) => (
+            <th key={i}>{h}</th>
           ))}
         </tr>
       </thead>

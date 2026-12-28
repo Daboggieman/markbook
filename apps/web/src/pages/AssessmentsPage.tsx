@@ -19,6 +19,14 @@ import {
   Panel,
   Pager,
 } from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
+import {
+  BulkBar,
+  runEach,
+  SelectAllCheckbox,
+  SelectRowCheckbox,
+  useRowSelection,
+} from "../components/selection";
 import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
 
@@ -254,6 +262,7 @@ function AssessmentsPageInner() {
   const [classId, setClassId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [state, setState] = useState("");
+  const [rowError, setRowError] = useState<string | null>(null);
   const { ref, error: refError } = useReference(sessionId, classId);
   const listQ = usePagedQuery(
     (pageSize, cursor, before) => {
@@ -275,6 +284,7 @@ function AssessmentsPageInner() {
     ref?.classes.find((c) => c.id === id)?.name ?? id.slice(0, 8);
   const subjectName = (id: string): string =>
     ref?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  const sel = useRowSelection(listQ.page.items);
   return (
     <section>
       <h2>Assessments</h2>
@@ -347,11 +357,56 @@ function AssessmentsPageInner() {
         )}
         {listQ.page.items.length > 0 && (
           <>
+            <BulkBar
+              ids={[...sel.selected]}
+              onClear={sel.clear}
+              actions={
+                canManage
+                  ? [
+                      {
+                        label: "Delete selected",
+                        danger: true,
+                        confirm: `Delete ${[...sel.selected].length} assessment(s)? Scores and review history are erased with them.`,
+                        run: (ids) =>
+                          runEach(
+                            (id) =>
+                              api.DELETE(
+                                "/api/v1/assessments/{assessment_id}",
+                                {
+                                  params: { path: { assessment_id: id } },
+                                },
+                              ),
+                            ids,
+                          ).then(() => listQ.reload()),
+                      },
+                    ]
+                  : []
+              }
+            />
             <DataTable
-              headers={["Subject", "Term", "Class", "Workflow state", ""]}
+              headers={[
+                <SelectAllCheckbox
+                  key="sel"
+                  allSelected={sel.allSelected}
+                  onToggle={sel.toggleAll}
+                />,
+                "Subject",
+                "Term",
+                "Class",
+                "Workflow state",
+                "",
+              ]}
             >
               {listQ.page.items.map((a: Assessment) => (
                 <tr key={a.id}>
+                  <td>
+                    <SelectRowCheckbox
+                      id={a.id}
+                      checked={sel.selected.has(a.id)}
+                      onToggle={() => sel.toggle(a.id)}
+                      label={`Select ${subjectName(a.subject_id)}`}
+                    />
+                  </td>
                   <td>{subjectName(a.subject_id)}</td>
                   <td>{termName(a.term_id)}</td>
                   <td>{className(a.class_id)}</td>
@@ -360,7 +415,7 @@ function AssessmentsPageInner() {
                       {a.workflow_state}
                     </span>
                   </td>
-                  <td>
+                  <td className="row-actions">
                     <a href={`/assessments/${a.id}/sheet`}>
                       {a.workflow_state === "draft" ||
                       a.workflow_state === "returned"
@@ -370,6 +425,38 @@ function AssessmentsPageInner() {
                           ? "Review"
                           : "Open"}
                     </a>
+                    {canManage && (
+                      <RowMenu
+                        label="Assessment actions"
+                        items={[
+                          {
+                            label: "Delete assessment",
+                            danger: true,
+                            onSelect: () => {
+                              if (
+                                !window.confirm(
+                                  `Delete this ${a.workflow_state} assessment? ` +
+                                    "Scores and review history are erased with it.",
+                                )
+                              ) {
+                                return;
+                              }
+                              setRowError(null);
+                              api
+                                .DELETE("/api/v1/assessments/{assessment_id}", {
+                                  params: {
+                                    path: { assessment_id: a.id },
+                                  },
+                                })
+                                .then(() => listQ.reload())
+                                .catch((err: unknown) =>
+                                  setRowError(problemMessage(err)),
+                                );
+                            },
+                          },
+                        ]}
+                      />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -385,6 +472,7 @@ function AssessmentsPageInner() {
             />
           </>
         )}
+        {rowError && <ErrorBanner message={rowError} />}
       </Panel>
     </section>
   );

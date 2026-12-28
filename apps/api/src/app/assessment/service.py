@@ -207,6 +207,19 @@ class AssessmentService:
             Assessment, school_id=school_id, id_=assessment_id, label="Assessment"
         )
 
+    async def delete_assessment(self, school_id: UUID, assessment_id: UUID) -> None:
+        """Guarded delete (G2): refuses (409) while scores, approval records,
+        published documents or result-processing runs reference the assessment —
+        a delete must never silently destroy grading/results history."""
+        assessment = await self.get_assessment(school_id, assessment_id)
+        if await self._repo.count_assessment_attachments(school_id, assessment_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Assessment in use — it has scores or results history",
+                status=409,
+            )
+        await self._repo.delete_assessment(assessment)
+
     async def list_assessments(
         self,
         school_id: UUID,

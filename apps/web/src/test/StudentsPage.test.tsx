@@ -112,7 +112,8 @@ describe("StudentsPage", () => {
 
     expect(await screen.findByRole("cell", { name: "Adaeze Okafor" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Adaeze Okafor" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Unarchive" })).toBeNull();
+    // G2: no "…" row-menu at all for a non-editor — unarchive is gated off
+    expect(screen.queryByRole("button", { name: "Student actions" })).toBeNull();
   });
 
   it("offers Unarchive on an archived row and POSTs the student version", async () => {
@@ -129,8 +130,12 @@ describe("StudentsPage", () => {
       response: new Response(),
     } as never);
 
-    const unarchive = await screen.findByRole("button", { name: "Unarchive" });
-    await userEvent.click(unarchive);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Student actions" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Unarchive student" }),
+    );
 
     await waitFor(() => {
       expect(mockedPost).toHaveBeenCalledWith(
@@ -143,5 +148,49 @@ describe("StudentsPage", () => {
         }),
       );
     });
+  });
+});
+
+
+describe("StudentsPage — G1 bulk archive", () => {
+  const S2 = "00000000-0000-7000-8000-0000000000a2";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("select-all arms a bulk archive over the page's active students", async () => {
+    const student2 = { ...activeStudent, id: S2, admission_no: "ADM-2" } as Student;
+    mockGets([activeStudent, student2]);
+    renderStudents([
+      ["students.view", "school"],
+      ["students.archive", "school"],
+      ["students.edit", "school"],
+    ]);
+
+    mockedPost.mockResolvedValue({
+      data: { id: S1, status: "archived" } as never,
+      error: undefined,
+      response: new Response(),
+    } as never);
+
+    await userEvent.click(
+      await screen.findByLabelText("Select all (this page)"),
+    );
+    expect(screen.getByText("2 selected")).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Archive selected" }),
+    );
+
+    await waitFor(() => {
+      expect(mockedPost).toHaveBeenCalledTimes(2);
+    });
+    // both archived through the guarded endpoint, each with its own version
+    const calls = mockedPost.mock.calls.map((c) => c[0]);
+    expect(calls.filter((p) => p === "/api/v1/students/{student_id}/archive")).toHaveLength(2);
+    const bodies = mockedPost.mock.calls.map((c) => (c[1] as { body: { version: number } }).body);
+    expect(bodies.map((b) => b.version)).toEqual([1, 1]);
   });
 });

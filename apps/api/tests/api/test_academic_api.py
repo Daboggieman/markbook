@@ -858,3 +858,165 @@ class TestEnrolmentGate:
             )
             assert r.status_code == 403, r.text
         await engine.dispose()
+
+
+class TestG2GuardedDeletes:
+    """G2 (owner brief 2026-12-27): every 3-dot row delete is backed by a
+    guarded DELETE endpoint. Guards refuse (409) while history references the
+    row — a delete can never silently destroy enrolments / subject enrolments /
+    results (spec "history is not writable")."""
+
+    async def _seed_subject_enrolment(
+        self, world: World, subject_id: UUID, class_id: UUID
+    ) -> None:
+        """Link one existing enrolment of `class_id` into that class's
+        `subject_id` class-subject — giving the subject real history."""
+        async with world.maker() as s:
+            enr = await s.execute(
+                text(
+                    "SELECT id FROM enrolments WHERE school_id = :s AND class_id = :c LIMIT 1"
+                ),
+                {"s": world.school_id, "c": class_id},
+            )
+            enr_id = enr.scalar_one()
+            cs = await s.execute(
+                text(
+                    "SELECT id FROM class_subjects WHERE school_id = :s "
+                    "AND class_id = :c AND subject_id = :sub LIMIT 1"
+                ),
+                {"s": world.school_id, "c": class_id, "sub": subject_id},
+            )
+            cs_id = cs.scalar_one()
+            await s.execute(
+                text(
+                    "INSERT INTO subject_enrolments (id, school_id, enrolment_id, "
+                    "class_subject_id) VALUES (:id, :s, :e, :cs)"
+                ),
+                {"id": uuid4(), "s": world.school_id, "e": enr_id, "cs": cs_id},
+            )
+            await s.commit()
+
+    async def test_session_in_use_is_refused(self, world) -> None:
+        r = await world.client.delete(
+            f"/api/v1/academic-sessions/{world.session_id}",
+            headers=world.auth(world.admin_token),
+        )
+        # the seed session has a term AND enrolments — either guard fires first
+        assert r.status_code == 409
+        assert "Session in use" in r.json()["detail"]
+
+    async def test_class_in_use_is_refused_pristine_deletes(self, world) -> None:
+        r = await world.client.delete(
+            f"/api/v1/classes/{world.class_ids[0]}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 409
+        assert "enrolments" in r.json()["detail"]
+
+        created = await world.client.post(
+            "/api/v1/classes",
+            json={"level_id": str(world.level_id), "name": "JSS 3", "ordinal": 3},
+            headers=world.auth(world.admin_token),
+        )
+        assert created.status_code == 201
+        r = await world.client.delete(
+            f"/api/v1/classes/{created.json()['id']}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 204
+
+    async def test_subject_in_use_is_refused_pristine_deletes(self, world) -> None:
+        await self._seed_subject_enrolment(world, world.subject_ids[0], world.class_ids[0])
+        r = await world.client.delete(
+            f"/api/v1/subjects/{world.subject_ids[0]}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 409
+        assert "enrolled" in r.json()["detail"]
+
+        created = await world.client.post(
+            "/api/v1/subjects",
+            json={"name": "Civic Edu", "code": None},
+            headers=world.auth(world.admin_token),
+        )
+        assert created.status_code == 201
+        r = await world.client.delete(
+            f"/api/v1/subjects/{created.json()['id']}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 204
+
+    async def test_class_subject_in_use_is_refused_pristine_deletes(self, world) -> None:
+        await self._seed_subject_enrolment(world, world.subject_ids[0], world.class_ids[0])
+        cs = await world.client.get(
+            f"/api/v1/class-subjects?class_id={world.class_ids[0]}",
+            headers=world.auth(world.admin_token),
+        )
+        cs_id = str(cs.json()[0]["subject_id"] and cs.json()[0]["id"])
+        r = await world.client.delete(
+            f"/api/v1/class-subjects/{cs_id}", headers=world.auth(world.admin_token)
+        )
+        assert r.status_code == 409
+        assert "enrolled" in r.json()["detail"]
+
+        fresh = await world.client.post(
+            "/api/v1/class-subjects",
+            json={"class_id": str(world.class_ids[1]), "subject_id": str(world.subject_ids[0])},
+            headers=world.auth(world.admin_token),
+        )
+        assert fresh.status_code == 201
+        r = await world.client.delete(
+            f"/api/v1/class-subjects/{fresh.json()['id']}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 204
+
+    async def test_section_offering_subject_is_refused(self, world) -> None:
+        # a fresh subject so we can scope it to one section without colliding
+        new_sub = await world.client.post(
+            "/api/v1/subjects",
+            json={"name": "Civic Edu", "code": None},
+            headers=world.auth(world.admin_token),
+        )
+        new_sub_id = new_sub.json()["id"]
+        section = await world.client.post(
+            "/api/v1/sections",
+            json={"class_id": str(world.class_ids[0]), "name": "Arm A"},
+            headers=world.auth(world.admin_token),
+        )
+        sec_id = section.json()["id"]
+        offered = await world.client.post(
+            "/api/v1/class-subjects",
+            json={
+                "class_id": str(world.class_ids[0]),
+                "subject_id": new_sub_id,
+                "section_id": sec_id,
+            },
+            headers=world.auth(world.admin_token),
+        )
+        assert offered.status_code == 201
+        r = await world.client.delete(
+            f"/api/v1/sections/{sec_id}", headers=world.auth(world.admin_token)
+        )
+        assert r.status_code == 409
+        assert "subjects" in r.json()["detail"]
+
+    async def test_bare_section_deletes(self, world) -> None:
+        bare = await world.client.post(
+            "/api/v1/sections",
+            json={"class_id": str(world.class_ids[1]), "name": "Arm B"},
+            headers=world.auth(world.admin_token),
+        )
+        assert bare.status_code == 201
+        r = await world.client.delete(
+            f"/api/v1/sections/{bare.json()['id']}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 204
+
+    async def test_delete_without_manage_is_403(self, world) -> None:
+        r = await world.client.delete(
+            f"/api/v1/classes/{world.class_ids[0]}",
+            headers=world.auth(world.teacher_token),
+        )
+        assert r.status_code == 403

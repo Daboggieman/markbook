@@ -88,8 +88,8 @@ describe("DevicesPage", () => {
     mockGets([activeDevice, revokedDevice]);
     renderDevices();
 
-    expect(await screen.findByRole("cell", { name: /Staff laptop/ })).toBeTruthy();
-    expect(screen.getByRole("cell", { name: /Old tablet/ })).toBeTruthy();
+    expect(await screen.findByText("Staff laptop")).toBeTruthy();
+    expect(screen.getByText("Old tablet")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Revoke Staff laptop" })).toBeTruthy();
     // revoked devices offer no revoke button
     expect(screen.queryByRole("button", { name: "Revoke Old tablet" })).toBeNull();

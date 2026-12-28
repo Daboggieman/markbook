@@ -1,7 +1,8 @@
 /**
- * The score sheet's OFFLINE branch (Phase 7, §11 from the client side):
- * with the sync engine armed and the network down, the sheet reads the
- * local cache, saves become queued ops (never a PUT), and the workflow
+ * The score sheet's OFFLINE branch (Phase 7, §11 from the client side; E4
+ * moves the grid to the x-data-spreadsheet widget): with the sync engine
+ * armed and the network down, the sheet reads the local cache into the
+ * widget, saves become queued ops (never a PUT), and the workflow
  * transitions — online-only — are disabled.
  */
 import { render, screen, waitFor } from "@testing-library/react";
@@ -27,6 +28,54 @@ vi.mock("../api/client", () => ({
 vi.mock("../sync/SyncContext", () => ({
   useSync: vi.fn(),
   SyncProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+interface FakeWidget {
+  data: Record<string, any> | null;
+  loadData: (d: unknown) => FakeWidget;
+  change: (cb: (json: unknown) => void) => FakeWidget;
+  cell: (ri: number, ci: number, sheetIndex?: number) => { text?: string } | null;
+  deleteSheet: () => void;
+  __emit: () => void;
+}
+
+const xs = vi.hoisted(() => {
+  const state: { widget: FakeWidget | null; opts: Record<string, unknown> | null } = {
+    widget: null,
+    opts: null,
+  };
+  function make(): FakeWidget {
+    let data: Record<string, any> | null = null;
+    const handlers: Array<(json: unknown) => void> = [];
+    const widget: FakeWidget = {
+      data,
+      loadData(d) {
+        data = d as Record<string, any>;
+        widget.data = data;
+        return widget;
+      },
+      change(cb) {
+        handlers.push(cb);
+        return widget;
+      },
+      cell(ri, ci) {
+        return data?.rows?.[ri]?.cells?.[ci] ?? null;
+      },
+      deleteSheet: () => undefined,
+      __emit: () => handlers.slice().forEach((h) => h({})),
+    } as FakeWidget;
+    return widget;
+  }
+  return { state, make };
+});
+
+vi.mock("x-data-spreadsheet/dist/xspreadsheet.js", () => ({
+  default: (_el: unknown, opts: unknown) => {
+    xs.state.opts = (opts ?? {}) as Record<string, unknown>;
+    const w = xs.make();
+    xs.state.widget = w;
+    return w;
+  },
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -117,28 +166,31 @@ function renderOffline(engine: SyncEngine) {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  xs.state.widget = null;
+  xs.state.opts = null;
   // the API must never be touched in offline mode
   mockedGet.mockRejectedValue(new Error("offline: the API must not be called"));
 });
 
 describe("ScoreSheetPage offline", () => {
-  it("renders the sheet from the local cache, not the API", async () => {
+  it("seeds the widget from the local cache, not the API", async () => {
     renderOffline(fakeEngine());
-    expect(await screen.findByRole("cell", { name: "Ada Obi" })).toBeTruthy();
-    const adaCA1 = screen.getByLabelText("Ada Obi First CA") as HTMLInputElement;
-    expect(adaCA1.value).toBe("8"); // from the cache's 8.00
+    await waitFor(() => expect(xs.state.widget).not.toBeNull());
+    const d = xs.state.widget!.data!;
+    // Ada is row 1; her cached "8.00" rounds to text "8".
+    expect(d.rows[1].cells[1].text).toBe("8");
+    expect(xs.state.opts!.mode).toBe("edit");
     expect(mockedGet).not.toHaveBeenCalled();
   });
 
   it("queues edits instead of PUTting, and says so", async () => {
     const engine = fakeEngine();
     renderOffline(engine);
-    const ca1 = await screen.findByLabelText("Ada Obi First CA");
-    const user = userEvent.setup();
-    await user.clear(ca1);
-    await user.type(ca1, "9");
-
-    await user.click(screen.getByRole("button", { name: "Queue 1 change" }));
+    await waitFor(() => expect(xs.state.widget).not.toBeNull());
+    const cell = xs.state.widget!.cell(1, 1, 0)!;
+    cell.text = "9";
+    xs.state.widget!.__emit();
+    await userEvent.click(await screen.findByRole("button", { name: "Queue 1 change" }));
     await waitFor(() => expect(engine.queueEdit).toHaveBeenCalled());
     const edit = vi.mocked(engine.queueEdit).mock.calls[0]![0] as {
       componentKey: string;

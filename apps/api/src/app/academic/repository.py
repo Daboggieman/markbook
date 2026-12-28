@@ -129,6 +129,116 @@ class AcademicRepository:
         await self._s.delete(level)
         await self._s.flush()
 
+    # ---- delete guards (G2, owner brief 2026-12-27) ---------------------------
+    # Deletes REFUSE when historical rows would be destroyed (the spec's
+    # "history is never writable" invariant): sessions/classes/sections are
+    # refused while any enrolment references them; subjects/class-subjects are
+    # refused while any subject_enrolment references them.
+
+    async def count_terms_for_session(self, school_id: UUID, session_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(Term)
+            .where(Term.school_id == school_id, Term.session_id == session_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_enrolments_for_session(self, school_id: UUID, session_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(Enrolment)
+            .where(Enrolment.school_id == school_id, Enrolment.session_id == session_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_enrolments_for_class(self, school_id: UUID, class_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(Enrolment)
+            .where(Enrolment.school_id == school_id, Enrolment.class_id == class_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_enrolments_for_section(self, school_id: UUID, section_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(Enrolment)
+            .where(Enrolment.school_id == school_id, Enrolment.section_id == section_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_class_subjects_for_section(self, school_id: UUID, section_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(ClassSubject)
+            .where(ClassSubject.school_id == school_id, ClassSubject.section_id == section_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_subject_enrolments_for_subject(self, school_id: UUID, subject_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(SubjectEnrolment)
+            .join(ClassSubject, ClassSubject.id == SubjectEnrolment.class_subject_id)
+            .where(ClassSubject.school_id == school_id, ClassSubject.subject_id == subject_id)
+        )
+        return int(result.scalar_one())
+
+    async def count_subject_enrolments_for_class_subject(
+        self, school_id: UUID, class_subject_id: UUID
+    ) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(SubjectEnrolment)
+            .where(
+                SubjectEnrolment.school_id == school_id,
+                SubjectEnrolment.class_subject_id == class_subject_id,
+            )
+        )
+        return int(result.scalar_one())
+
+    async def get_section(self, school_id: UUID, section_id: UUID) -> Section | None:
+        result = await self._s.execute(
+            select(Section).where(Section.school_id == school_id, Section.id == section_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_subject(self, school_id: UUID, subject_id: UUID) -> Subject | None:
+        result = await self._s.execute(
+            select(Subject).where(Subject.school_id == school_id, Subject.id == subject_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_class_subject_by_id(
+        self, school_id: UUID, class_subject_id: UUID
+    ) -> ClassSubject | None:
+        result = await self._s.execute(
+            select(ClassSubject).where(
+                ClassSubject.school_id == school_id, ClassSubject.id == class_subject_id
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def delete_session(self, session_row: AcademicSession) -> None:
+        await self._s.delete(session_row)
+        await self._s.flush()
+
+    async def delete_class(self, klass: Class) -> None:
+        await self._s.delete(klass)
+        await self._s.flush()
+
+    async def delete_section(self, section: Section) -> None:
+        await self._s.delete(section)
+        await self._s.flush()
+
+    async def delete_subject(self, subject: Subject) -> None:
+        await self._s.delete(subject)
+        await self._s.flush()
+
+    async def delete_class_subject(self, row: ClassSubject) -> None:
+        await self._s.delete(row)
+        await self._s.flush()
+
     async def create_class(self, klass: Class) -> Class:
         self._s.add(klass)
         await self._s.flush()

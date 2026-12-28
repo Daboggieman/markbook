@@ -288,4 +288,99 @@ describe("StudentDetailPage", () => {
       );
     });
   });
+
+  it("shows the latest passport photo top-right (owner brief A1)", async () => {
+    mockGets(
+      {
+        id: S1,
+        school_id: "00000000-0000-7000-8000-0000000000aa",
+        admission_no: "ADM-1",
+        first_name: "Adaeze",
+        last_name: "Okafor",
+        sex: "f",
+        dob: "2026-01-05",
+        status: "active",
+        version: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      } as Student,
+      [
+        {
+          id: D1,
+          kind: "document",
+          file_name: "report.pdf",
+          description: null,
+          mime_type: "application/pdf",
+          size_bytes: 100,
+          checksum: "abc",
+          created_at: "2026-01-01T00:00:00Z",
+          download_url: "https://example.invalid/report.pdf?sig=1",
+        } as StudentDocument,
+        {
+          id: "00000000-0000-7000-8000-0000000000d2",
+          kind: "passport",
+          file_name: "passport.jpg",
+          description: null,
+          mime_type: "image/jpeg",
+          size_bytes: 2048,
+          checksum: "def",
+          created_at: "2026-02-01T00:00:00Z",
+          download_url: "https://example.invalid/passport.jpg?sig=2",
+        } as StudentDocument,
+        {
+          id: "00000000-0000-7000-8000-0000000000d3",
+          kind: "passport",
+          file_name: "old-passport.jpg",
+          description: null,
+          mime_type: "image/jpeg",
+          size_bytes: 1024,
+          checksum: "ghi",
+          created_at: "2025-12-01T00:00:00Z",
+          download_url: "https://example.invalid/old.jpg?sig=3",
+        } as StudentDocument,
+      ],
+    );
+    renderDetail([
+      ["students.view", "school"],
+      ["students.view_details", "school"],
+      ["students.edit", "school"],
+    ]);
+
+    await screen.findByText("Adaeze Okafor");
+    const photo = (await screen.findByAltText(
+      "Adaeze Okafor passport photo",
+    )) as HTMLImageElement;
+    expect(photo.className).toContain("passport-photo");
+    // Latest passport wins over the older one.
+    expect(photo.src).toBe("https://example.invalid/passport.jpg?sig=2");
+    expect(screen.queryByText(/No passport yet/)).toBeNull();
+  });
+
+  it("hints to add a passport when none exists and the user can edit (A1)", async () => {
+    mockGets(
+      {
+        id: S1,
+        school_id: "00000000-0000-7000-8000-0000000000aa",
+        admission_no: "ADM-1",
+        first_name: "Adaeze",
+        last_name: "Okafor",
+        sex: "f",
+        dob: "2026-01-05",
+        status: "active",
+        version: 1,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      } as Student,
+    );
+    renderDetail([
+      ["students.view", "school"],
+      ["students.view_details", "school"],
+      ["students.edit", "school"],
+    ]);
+
+    expect(
+      await screen.findByText(/No passport yet — add one below/),
+    ).toBeTruthy();
+    expect(screen.queryByAltText(/passport photo/)).toBeNull();
+  });
 });

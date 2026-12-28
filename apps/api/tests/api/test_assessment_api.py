@@ -792,3 +792,61 @@ class TestJobRoute:
     async def test_unknown_job_404(self, world) -> None:
         r = await world.client.get(f"/api/v1/jobs/{uuid4()}", headers=world.auth(world.admin_token))
         assert r.status_code == 404
+
+
+class TestG2AssessmentDelete:
+    """G2 (owner brief 2026-12-27): `DELETE /assessments/{id}` is guarded —
+    refusing (409) once scores or results history exists, so a delete can
+    never silently destroy grading history (spec "history is not writable").
+    `assessments.manage` is the gate."""
+
+    async def _enter_one_score(self, world) -> None:
+        sheet = await world.client.get(
+            f"/api/v1/assessments/{world.assessment_id}/sheet",
+            headers=world.auth(world.admin_token),
+        )
+        row = sheet.json()["rows"][0]
+        put = await world.client.put(
+            f"/api/v1/assessments/{world.assessment_id}/scores",
+            headers=world.auth(world.admin_token),
+            json={
+                "rows": [
+                    {
+                        "subject_enrolment_id": row["subject_enrolment_id"],
+                        "component_key": "CA1",
+                        "status": "entered",
+                        "value": 7,
+                    }
+                ],
+                "base_versions": {},
+            },
+        )
+        assert put.status_code == 200, put.text
+
+    async def test_pristine_assessment_deletes(self, world) -> None:
+        r = await world.client.delete(
+            f"/api/v1/assessments/{world.assessment_id}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 204
+        listed = await world.client.get(
+            "/api/v1/assessments", headers=world.auth(world.admin_token)
+        )
+        ids = [a["id"] for a in listed.json()["items"]]
+        assert str(world.assessment_id) not in ids
+
+    async def test_assessment_with_scores_is_refused(self, world) -> None:
+        await self._enter_one_score(world)
+        r = await world.client.delete(
+            f"/api/v1/assessments/{world.assessment_id}",
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 409
+        assert "history" in r.json()["detail"]
+
+    async def test_delete_without_manage_is_403(self, world) -> None:
+        r = await world.client.delete(
+            f"/api/v1/assessments/{world.assessment_id}",
+            headers=world.auth(world.teacher_token),
+        )
+        assert r.status_code == 403

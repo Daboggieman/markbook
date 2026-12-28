@@ -141,6 +141,81 @@ class AcademicService:
             )
         await self._repo.delete_level(level)
 
+    # ---- G2 guarded deletes ---------------------------------------------------
+    # Same discipline as delete_level: refuse (409) while history still
+    # references the row, so a delete can never silently destroy results /
+    # enrolments (spec's "history is not writable" invariant).
+
+    async def delete_session(self, school_id: UUID, session_id: UUID) -> None:
+        row = await self.get_session(school_id, session_id)
+        if await self._repo.count_terms_for_session(school_id, session_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Session in use — delete its terms first",
+                status=409,
+            )
+        if await self._repo.count_enrolments_for_session(school_id, session_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Session in use — it holds enrolments",
+                status=409,
+            )
+        await self._repo.delete_session(row)
+
+    async def delete_class(self, school_id: UUID, class_id: UUID) -> None:
+        klass = await self.get_class(school_id, class_id)
+        if await self._repo.count_enrolments_for_class(school_id, class_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Class in use — it holds enrolments",
+                status=409,
+            )
+        await self._repo.delete_class(klass)
+
+    async def delete_section(self, school_id: UUID, section_id: UUID) -> None:
+        section = await self._one_or_404(
+            Section, school_id=school_id, id_=section_id, label="Section"
+        )
+        if await self._repo.count_enrolments_for_section(school_id, section_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Section in use — it holds enrolments",
+                status=409,
+            )
+        if await self._repo.count_class_subjects_for_section(school_id, section_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Section in use — it offers subjects. Remove them first",
+                status=409,
+            )
+        await self._repo.delete_section(section)
+
+    async def delete_subject(self, school_id: UUID, subject_id: UUID) -> None:
+        subject = await self._one_or_404(
+            Subject, school_id=school_id, id_=subject_id, label="Subject"
+        )
+        if await self._repo.count_subject_enrolments_for_subject(school_id, subject_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Subject in use — students are enrolled in it",
+                status=409,
+            )
+        await self._repo.delete_subject(subject)
+
+    async def delete_class_subject(self, school_id: UUID, class_subject_id: UUID) -> None:
+        row = await self._one_or_404(
+            ClassSubject, school_id=school_id, id_=class_subject_id, label="Class subject"
+        )
+        if await self._repo.count_subject_enrolments_for_class_subject(
+            school_id, class_subject_id
+        ) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Class subject in use — students are enrolled in it",
+                status=409,
+            )
+        await self._repo.delete_class_subject(row)
+
     async def create_class(self, school_id: UUID, data: schemas.ClassCreate) -> Class:
         await self._one_or_404(
             EducationalLevel, school_id=school_id, id_=data.level_id, label="Educational level"

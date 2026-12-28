@@ -12,8 +12,70 @@ import { ScoreSheetPage } from "../pages/ScoreSheetPage";
 type Sheet = components["schemas"]["ScoreSheetResponse"];
 type Profile = components["schemas"]["UserProfileResponse"];
 
+interface FakeCell {
+  text?: string;
+  style?: number;
+}
+interface FakeWidget {
+  data: Record<string, any> | null;
+  loadData: (d: unknown) => FakeWidget;
+  change: (cb: (json: unknown) => void) => FakeWidget;
+  cell: (ri: number, ci: number, sheetIndex?: number) => FakeCell | null;
+  cellText: (...args: unknown[]) => FakeWidget;
+  getData: () => unknown[];
+  reRender: () => FakeWidget;
+  deleteSheet: () => void;
+  __emit: () => void;
+}
+
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn() },
+}));
+
+// The x-data-spreadsheet UMD is stubbed (jsdom has no canvas; the widget
+// itself is not under test). The fake records mount opts + seeded data and
+// lets tests drive the page through the library's `change` event.
+const xs = vi.hoisted(() => {
+  const state: { widget: FakeWidget | null; opts: Record<string, unknown> | null } = {
+    widget: null,
+    opts: null,
+  };
+  function make(): FakeWidget {
+    let data: Record<string, any> | null = null;
+    const handlers: Array<(json: unknown) => void> = [];
+    const widget: FakeWidget = {
+      data,
+      loadData(d) {
+        data = d as Record<string, any>;
+        widget.data = data;
+        return widget;
+      },
+      change(cb) {
+        handlers.push(cb);
+        return widget;
+      },
+      cell(ri, ci) {
+        const rows = data?.rows;
+        return (rows?.[ri]?.cells?.[ci] as FakeCell | undefined) ?? null;
+      },
+      cellText: () => widget,
+      getData: () => (data ? [data] : []),
+      reRender: () => widget,
+      deleteSheet: () => undefined,
+      __emit: () => handlers.slice().forEach((h) => h({})),
+    } as FakeWidget;
+    return widget;
+  }
+  return { state, make };
+});
+
+vi.mock("x-data-spreadsheet/dist/xspreadsheet.js", () => ({
+  default: (_el: unknown, opts: unknown) => {
+    xs.state.opts = (opts ?? {}) as Record<string, unknown>;
+    const w = xs.make();
+    xs.state.widget = w;
+    return w;
+  },
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -87,37 +149,74 @@ function getReturns(s: Sheet, error?: unknown) {
 const okPut = () =>
   mockedPut.mockResolvedValue({ data: { updated: 1 }, error: undefined, response: new Response() } as never);
 
+/** Drive one cell edit as the widget would: mutate the cell's text, fire change. */
+async function editCell(ri: number, ci: number, text: string) {
+  await waitFor(() => expect(xs.state.widget).not.toBeNull());
+  const cell = xs.state.widget!.cell(ri, ci, 0)!;
+  cell.text = text;
+  xs.state.widget!.__emit();
+  await waitFor(() => expect(screen.getByRole("button", { name: /Save 1 change/ })).toBeTruthy());
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  xs.state.widget = null;
+  xs.state.opts = null;
 });
 
-describe("ScoreSheetPage", () => {
-  it("renders the roster with per-component columns and existing values", async () => {
+describe("ScoreSheetPage (Excel widget, E4)", () => {
+  it("seeds the widget data: frozen header, roster, values and style table", async () => {
     getReturns(sheet());
     renderSheet();
-    expect(await screen.findByRole("cell", { name: "Ada Obi" })).toBeTruthy();
-    const adaCA1 = screen.getByLabelText("Ada Obi First CA") as HTMLInputElement;
-    expect(adaCA1.value).toBe("");
-    const bayoCA1 = screen.getByLabelText("Bayo Musa First CA") as HTMLInputElement;
-    expect(bayoCA1.value).toBe("8");
+    await waitFor(() => expect(xs.state.widget).not.toBeNull());
+
+    const d = xs.state.widget!.data!;
+    expect(d.freeze).toBe("B2");
+    // styles: header, missing, absent, exempt, over-max
+    expect(d.styles.length).toBe(5);
+    expect(d.rows[0].cells[0].text).toBe("Student");
+    expect(d.rows[0].cells[1].text).toBe("First CA /10");
+    expect(d.rows[0].cells[2].text).toBe("Exam /60");
+    // Ada is row 1 (both empty), Bayo row 2 with the committed "8".
+    expect(d.rows[1].cells[1].text).toBe("");
+    expect(d.rows[2].cells[1].text).toBe("8");
+    expect(d.rows[2].cells[1].style).toBeUndefined();
+    expect(xs.state.opts!.mode).toBe("edit");
   });
 
-  it("Enter moves focus to the next student in the same column", async () => {
-    getReturns(sheet());
+  it("maps m/a/e status cells to letters with their style at seed", async () => {
+    getReturns(
+      sheet({
+        rows: [
+          {
+            subject_enrolment_id: SE_A,
+            student_id: "00000000-0000-7000-8000-0000000000c1",
+            student_name: "Ada Obi",
+            admission_no: null,
+            scores: {
+              CA1: { id: "00000000-0000-7000-8000-0000000000d1", status: "missing", value: null, version: 1 },
+              Exam: { id: "00000000-0000-7000-8000-0000000000d2", status: "exempt", value: null, version: 1 },
+            },
+          },
+        ],
+      }),
+    );
     renderSheet();
-    const first = (await screen.findByLabelText("Ada Obi First CA")) as HTMLInputElement;
-    first.focus();
-    await userEvent.keyboard("{Enter}");
-    expect(document.activeElement).toBe(screen.getByLabelText("Bayo Musa First CA"));
+    await waitFor(() => expect(xs.state.widget).not.toBeNull());
+    const d = xs.state.widget!.data!;
+    expect(d.rows[1].cells[1].text).toBe("m");
+    expect(d.rows[1].cells[1].style).toBe(1); // STYLE_MISSING
+    expect(d.rows[1].cells[2].text).toBe("e");
+    expect(d.rows[1].cells[2].style).toBe(3); // STYLE_EXEMPT
   });
 
-  it("sends the typed cell with the sheet's base_version and no-op cells skipped", async () => {
+  it("sends an edited cell with the sheet's base_version and skips no-ops", async () => {
     getReturns(sheet());
     okPut();
     renderSheet();
-    const adaExam = (await screen.findByLabelText("Ada Obi Exam")) as HTMLInputElement;
-    await userEvent.type(adaExam, "48");
+    // Ada Exam = row 1, col 2.
+    await editCell(1, 2, "48");
     await userEvent.click(screen.getByRole("button", { name: /Save 1 change/ }));
     await waitFor(() =>
       expect(mockedPut).toHaveBeenCalledWith("/api/v1/assessments/{assessment_id}/scores", {
@@ -141,8 +240,7 @@ describe("ScoreSheetPage", () => {
     getReturns(sheet());
     okPut();
     renderSheet();
-    const adaCA1 = (await screen.findByLabelText("Ada Obi First CA")) as HTMLInputElement;
-    await userEvent.type(adaCA1, "m");
+    await editCell(1, 1, "m"); // Ada CA1
     await userEvent.click(screen.getByRole("button", { name: /Save 1 change/ }));
     await waitFor(() =>
       expect(mockedPut).toHaveBeenCalledWith(
@@ -172,28 +270,29 @@ describe("ScoreSheetPage", () => {
       response: new Response(),
     } as never);
     renderSheet();
-    const adaExam = (await screen.findByLabelText("Ada Obi Exam")) as HTMLInputElement;
-    await userEvent.type(adaExam, "48");
+    await editCell(1, 2, "48");
     await userEvent.click(screen.getByRole("button", { name: /Save 1 change/ }));
     const dialog = await screen.findByRole("alertdialog", { name: "Sheet changed" });
     expect(dialog.textContent).toContain("changed after you loaded it");
   });
 
-  it("frozen states disable every cell and hide save", async () => {
+  it("frozen states mount the widget read-only and hide save", async () => {
     getReturns(sheet({ workflow_state: "submitted" }));
     renderSheet();
-    expect(await screen.findByLabelText("Ada Obi First CA")).toHaveProperty("disabled", true);
+    await waitFor(() => expect(xs.state.widget).not.toBeNull());
+    expect(xs.state.opts!.mode).toBe("read");
     expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
   });
 
   it("flags an over-max value and refuses to save it", async () => {
     getReturns(sheet());
     renderSheet();
-    const adaExam = (await screen.findByLabelText("Ada Obi Exam")) as HTMLInputElement;
-    await userEvent.type(adaExam, "70");
-    expect(adaExam.className).toContain("cell-over");
-    const save = screen.getByRole("button", { name: /Save/ }) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
+    const save = (await screen.findByRole("button", { name: /Save 0 changes/ })) as HTMLButtonElement;
+    const cell = xs.state.widget!.cell(1, 2, 0)!;
+    cell.text = "70"; // Exam max 60
+    xs.state.widget!.__emit();
+    await waitFor(() => expect((screen.getByRole("button", { name: /Save 1 change/ }) as HTMLButtonElement).disabled).toBe(true));
     expect(mockedPut).not.toHaveBeenCalled();
   });
 });
+

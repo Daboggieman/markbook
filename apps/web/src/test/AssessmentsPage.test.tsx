@@ -16,15 +16,17 @@ type Section = components["schemas"]["SectionResponse"];
 type Term = components["schemas"]["TermResponse"];
 type Template = components["schemas"]["AssessmentTemplateResponse"];
 type Version = components["schemas"]["TemplateVersionResponse"];
+type Assessment = components["schemas"]["AssessmentResponse"];
 
 vi.mock("../api/client", () => ({
-  api: { GET: vi.fn(), POST: vi.fn() },
+  api: { GET: vi.fn(), POST: vi.fn(), DELETE: vi.fn() },
   tokens: { access: null, refresh: null, clear: vi.fn() },
   API_BASE_URL: "http://test",
   newIdempotencyKey: () => "test-key",
 }));
 
 const mockedGet = vi.mocked(api.GET);
+const mockedDelete = vi.mocked(api.DELETE);
 
 const S1 = "00000000-0000-7000-8000-0000000000s1";
 const T1 = "00000000-0000-7000-8000-0000000000t1";
@@ -215,5 +217,174 @@ describe("AssessmentsPage — create-panel reference data (round-1 AS1)", () => 
       subject_id: SUBJ,
     });
     expect(opts.body).not.toHaveProperty("template_version_id");
+  });
+});
+
+
+describe("AssessmentsPage — G2 row-menu delete", () => {
+  const assessment: Assessment = {
+    id: "00000000-0000-7000-8000-0000000000a1",
+    school_id: "00000000-0000-7000-8000-0000000000aa",
+    term_id: T1,
+    class_id: C1,
+    section_id: null,
+    subject_id: SUBJ,
+    template_version_id: null,
+    workflow_state: "draft",
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+    version: 1,
+  } as Assessment;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    vi.spyOn(window, "alert").mockImplementation(() => {});
+  });
+
+  function rowsMock() {
+    mockedGet.mockImplementation((path: never) => {
+      const p = path as string;
+      if (p === "/api/v1/assessments") {
+        return Promise.resolve({
+          data: {
+            items: [assessment],
+            total: 1,
+            page_size: 50,
+            next_cursor: null,
+            prev_cursor: null,
+          },
+          error: undefined,
+          response: new Response(),
+        } as never);
+      }
+      return Promise.resolve({ data: [], error: undefined, response: new Response() } as never);
+    });
+  }
+
+  it("deletes through the underlying guarded endpoint and reloads the list", async () => {
+    rowsMock();
+    mockedDelete.mockResolvedValue({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    } as never);
+    renderPage();
+
+    await screen.findByText("draft");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Assessment actions" }));
+    await user.click(screen.getByRole("button", { name: "Delete assessment" }));
+
+    await waitFor(() => {
+      expect(mockedDelete).toHaveBeenCalledWith(
+        "/api/v1/assessments/{assessment_id}",
+        expect.objectContaining({ params: { path: { assessment_id: assessment.id } } }),
+      );
+    });
+    // the list refetches after the 204
+    await waitFor(() => {
+      expect(
+        mockedGet.mock.calls.filter((c) => c[0] === "/api/v1/assessments").length,
+      ).toBeGreaterThan(1);
+    });
+  });
+
+  it("does not offer the delete menu without assessments.manage", async () => {
+    rowsMock();
+    const auth: AuthState = {
+      profile: {
+        user_id: "00000000-0000-7000-8000-0000000000aa",
+        school_id: "00000000-0000-7000-8000-0000000000aa",
+        email: "t@x.local",
+        username: "teacher",
+        is_super_admin: false,
+        roles: [],
+        effective_permissions: [{ code: "assessments.view", scope_type: "school" }],
+      } as Profile,
+      booting: false,
+      login: async () => {},
+      logout: async () => {},
+    };
+    render(
+      <AuthContext.Provider value={auth}>
+        <AssessmentsPage />
+      </AuthContext.Provider>,
+    );
+
+    await screen.findByText("draft");
+    expect(screen.queryByRole("button", { name: "Assessment actions" })).toBeNull();
+  });
+});
+
+describe("AssessmentsPage — G1 bulk delete", () => {
+  const A2 = "00000000-0000-7000-8000-0000000000a2";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("select-all arms a bulk delete that fires one guarded DELETE per row", async () => {
+    const a1 = {
+      id: "00000000-0000-7000-8000-0000000000a1",
+      school_id: "00000000-0000-7000-8000-0000000000aa",
+      term_id: T1,
+      class_id: C1,
+      section_id: null,
+      subject_id: SUBJ,
+      template_version_id: null,
+      workflow_state: "draft",
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      version: 1,
+    } as Assessment;
+    const a2 = { ...a1, id: A2 } as Assessment;
+
+    mockedGet.mockImplementation((path: never) => {
+      const p = path as string;
+      if (p === "/api/v1/assessments") {
+        return Promise.resolve({
+          data: {
+            items: [a1, a2],
+            total: 2,
+            page_size: 50,
+            next_cursor: null,
+            prev_cursor: null,
+          },
+          error: undefined,
+          response: new Response(),
+        } as never);
+      }
+      return Promise.resolve({ data: [], error: undefined, response: new Response() } as never);
+    });
+    mockedDelete.mockResolvedValue({
+      data: undefined,
+      error: undefined,
+      response: new Response(null, { status: 204 }),
+    } as never);
+
+    renderPage();
+
+    await screen.findByText("draft");
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText("Select all (this page)"));
+    expect(screen.getByText("2 selected")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Delete selected" }));
+
+    await waitFor(() => {
+      expect(mockedDelete).toHaveBeenCalledTimes(2);
+    });
+    const paths = mockedDelete.mock.calls.map((c) => c[0]);
+    expect(paths).toEqual([
+      "/api/v1/assessments/{assessment_id}",
+      "/api/v1/assessments/{assessment_id}",
+    ]);
+    const ids = mockedDelete.mock.calls.map(
+      (c) => (c[1] as { params: { path: { assessment_id: string } } }).params.path.assessment_id,
+    );
+    expect(ids).toContain(a1.id);
+    expect(ids).toContain(A2);
   });
 });

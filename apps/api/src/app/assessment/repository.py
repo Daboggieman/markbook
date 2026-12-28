@@ -15,7 +15,7 @@ duplicating a roster service method.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import ClassSubject, Enrolment, SubjectEnrolment, TeacherAssignment, Term
@@ -26,8 +26,10 @@ from app.assessment.models import (
     Score,
     ScoreChange,
 )
+from app.grading.models import ResultProcessingRun
 from app.people.models import Student
 from app.platform.pagination import Cursor, page_window
+from app.workflow.models import ApprovalRecord, PublishedDocument
 
 
 class AssessmentRepository:
@@ -143,6 +145,52 @@ class AssessmentRepository:
             .with_for_update()
         )
         return result.scalar_one_or_none()
+
+    # ---- G2 guarded delete -----------------------------------------------------
+    # An assessment is deleted only when NOTHING historical references it:
+    # any score, any workflow approval record, any published document or any
+    # result-processing run refuses the delete (spec "history is not writable").
+
+    async def count_assessment_attachments(self, school_id: UUID, assessment_id: UUID) -> int:
+        score_n = await self._s.execute(
+            select(func.count())
+            .select_from(Score)
+            .where(Score.school_id == school_id, Score.assessment_id == assessment_id)
+        )
+        approval_n = await self._s.execute(
+            select(func.count())
+            .select_from(ApprovalRecord)
+            .where(
+                ApprovalRecord.school_id == school_id,
+                ApprovalRecord.assessment_id == assessment_id,
+            )
+        )
+        doc_n = await self._s.execute(
+            select(func.count())
+            .select_from(PublishedDocument)
+            .where(
+                PublishedDocument.school_id == school_id,
+                PublishedDocument.assessment_id == assessment_id,
+            )
+        )
+        run_n = await self._s.execute(
+            select(func.count())
+            .select_from(ResultProcessingRun)
+            .where(
+                ResultProcessingRun.school_id == school_id,
+                ResultProcessingRun.assessment_id == assessment_id,
+            )
+        )
+        return (
+            int(score_n.scalar_one())
+            + int(approval_n.scalar_one())
+            + int(doc_n.scalar_one())
+            + int(run_n.scalar_one())
+        )
+
+    async def delete_assessment(self, assessment: Assessment) -> None:
+        await self._s.delete(assessment)
+        await self._s.flush()
 
     async def get_assessment_by_natural_key(
         self,

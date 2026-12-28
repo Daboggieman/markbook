@@ -109,7 +109,12 @@ describe("AcademicPage — level delete (204)", () => {
 
     const rowsBefore = screen.getAllByRole("row").length;
     const getsBeforeClick = levelGets();
-    await userEvent.click(within(card).getByRole("button", { name: "Delete" }));
+    // G2: the delete now lives behind the "…" row menu (RowMenu) —
+    // open it, then pick "Delete level" (window.confirm is mocked to accept).
+    await userEvent.click(within(card).getByRole("button", { name: "Level actions" }));
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Delete level" }),
+    );
 
     await waitFor(() => {
       expect(mockedDelete).toHaveBeenCalledWith(
@@ -128,7 +133,7 @@ describe("AcademicPage — level delete (204)", () => {
     });
   });
 
-  it("hides the delete button from a user without academic.manage", async () => {
+  it("hides the delete menu from a user without academic.manage", async () => {
     mockGets();
     renderAcademic([["academic.view", "school"]]);
 
@@ -136,7 +141,7 @@ describe("AcademicPage — level delete (204)", () => {
     await waitFor(async () => {
       expect((await screen.findAllByText("JSS")).length).toBeGreaterThan(0);
     });
-    // non-managers see the delete button but it is inert (UI filter only)
-    expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+    // non-managers get no "…" menu at all (G2: permission-gated in the UI)
+    expect(screen.queryByRole("button", { name: "Level actions" })).toBeNull();
   });
 });
