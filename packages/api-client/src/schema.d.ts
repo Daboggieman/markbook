@@ -300,9 +300,10 @@ export interface paths {
         post?: never;
         /**
          * Delete Role
-         * @description Delete a custom role. Super-admin and preset roles are protected; a
-         *     role still held by users is deleted with its grants (the users keep the
-         *     role's current permissions until the next token refresh re-reads them).
+         * @description Delete a custom role. Super-admin and preset roles are protected.
+         *     Because grants are re-read from the database on every request, deleting a
+         *     role revokes it from its holders IMMEDIATELY (the cascade drops the
+         *     user-role junctions and the role's permission grants).
          */
         delete: operations["delete_role_api_v1_roles__role_id__delete"];
         options?: never;
@@ -368,6 +369,8 @@ export interface paths {
         /**
          * List User Roles
          * @description Roles the user holds — the per-user management screen reads this.
+         *     The target user must be in the actor's school (RLS would hide foreign
+         *     rows anyway; this keeps the API surface consistent with assign/revoke).
          */
         get: operations["list_user_roles_api_v1_users__user_id__roles_get"];
         put?: never;
@@ -394,7 +397,9 @@ export interface paths {
         post?: never;
         /**
          * Revoke Role From User
-         * @description Revoke one role grant.
+         * @description Revoke one role grant. Both the user and the role must live in the
+         *     actor's school (RLS would block a foreign grant revoke anyway; this keeps
+         *     the responses clean instead of a silent no-op).
          */
         delete: operations["revoke_role_from_user_api_v1_users__user_id__roles__role_id__delete"];
         options?: never;
@@ -1369,9 +1374,10 @@ export interface paths {
          * @description A signed, short-lived download URL for a published document.
          *
          *     The permission follows the document's kind: transcripts demand
-         *     transcripts.generate even when the caller holds reports.view (the
-         *     require() dependency itself re-checks, its own session and grants).
-         *     Every download is audited (08-security-and-operations).
+         *     transcripts.generate even when the caller holds reports.view (re-checked
+         *     against the caller's grants below — the same session and grants the route
+         *     authenticated with). Every download is audited
+         *     (08-security-and-operations).
          */
         get: operations["download_document_api_v1_documents__document_id__download_get"];
         put?: never;
@@ -1393,8 +1399,11 @@ export interface paths {
         put?: never;
         /**
          * Register Device
-         * @description Register a device for offline work (spec §11.1 step 1). The per-device
-         *     key comes back ONCE — this response is its only delivery.
+         * @description Register a device for offline work (spec §11.1 step 1). A fresh
+         *     per-device key is returned for the client to keep (shown once, never
+         *     retrievable again) — today it is informational only: sync requests
+         *     authenticate with the JWT plus `x-device-id` (server-confirmed active +
+         *     owned). The key is retained for future offline re-authentication.
          */
         post: operations["register_device_api_v1_sync_devices_register_post"];
         delete?: never;
@@ -1600,11 +1609,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
-            /**
-             * Template Version Id
-             * Format: uuid
-             */
-            template_version_id: string;
+            /** Template Version Id */
+            template_version_id?: string | null;
         };
         /** AssessmentResponse */
         AssessmentResponse: {
@@ -1630,11 +1636,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
-            /**
-             * Template Version Id
-             * Format: uuid
-             */
-            template_version_id: string;
+            /** Template Version Id */
+            template_version_id: string | null;
             /** Workflow State */
             workflow_state: string;
             /** Version */
@@ -5496,6 +5499,7 @@ export interface operations {
     list_assessments_api_v1_assessments_get: {
         parameters: {
             query?: {
+                session_id?: string | null;
                 term_id?: string | null;
                 class_id?: string | null;
                 subject_id?: string | null;

@@ -33,9 +33,16 @@ type Class = components["schemas"]["ClassResponse"];
 type Section = components["schemas"]["SectionResponse"];
 type Guardian = components["schemas"]["GuardianResponse"];
 
-const dateOrNull = (v: FormDataEntryValue | null): string | null => {
-  const s = String(v ?? "");
-  return s === "" ? null : s;
+/** B2 (owner brief 2026-12-27): the DoB field is dd/mm/yyyy text, but the API
+ * wants ISO. Converts a dd/mm/yyyy entry to yyyy-mm-dd; anything else passes
+ * through unchanged so the backend's validator gives the precise error. */
+const dobToIso = (v: FormDataEntryValue | null): string | null => {
+  const s = String(v ?? "").trim();
+  if (s === "") return null;
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  if (!m) return s;
+  const [, d = "", mo = "", y = ""] = m;
+  return `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
 };
 
 /** Local copy of AcademicPage's CreateForm (module-private by design). */
@@ -95,7 +102,7 @@ const draftFrom = (f: FormData): StudentDraft => ({
   first_name: String(f.get("first_name") || ""),
   middle_name: String(f.get("middle_name") || "") || null,
   last_name: String(f.get("last_name") || ""),
-  dob: dateOrNull(f.get("dob")),
+  dob: dobToIso(f.get("dob")),
   sex: String(f.get("sex") || "") || null,
   admission_no: String(f.get("admission_no") || "") || null,
 });
@@ -156,7 +163,7 @@ function CreateStudentPanel({
 
   if (!canCreate) return null;
   return (
-    <Panel title="Enrol a student">
+    <Panel title="Enrol student">
       <form
         className="inline-form"
         onSubmit={async (e: FormEvent<HTMLFormElement>) => {
@@ -174,7 +181,7 @@ function CreateStudentPanel({
           <input name="last_name" required />
         </Field>
         <Field label="Date of birth">
-          <input name="dob" type="date" />
+          <input name="dob" placeholder="dd/mm/yyyy" inputMode="numeric" />
         </Field>
         <Field label="Sex">
           <select name="sex" defaultValue="">

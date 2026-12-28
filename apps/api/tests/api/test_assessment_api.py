@@ -48,6 +48,7 @@ class World:
     class_id: UUID
     subject_id: UUID
     se_ids: list[UUID] = field(default_factory=list)
+    level_id: UUID | None = None
 
     def auth(self, token: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
@@ -229,6 +230,7 @@ async def _seed_world(maker: async_sessionmaker) -> World:
         class_id=klass,
         subject_id=subject,
         se_ids=[se1, se2],
+        level_id=level,
     )
 
 
@@ -355,6 +357,80 @@ class TestAssessments:
         )
         assert r.status_code == 409
         assert r.json()["code"] == "CONFLICT"
+
+    async def test_create_without_template_succeeds(self, world) -> None:
+        """Owner brief 2026-12-27: a template must NOT be compulsory. Creating
+        with no template_version_id works; the response carries None."""
+        klass2 = uuid4()
+        async with world.maker() as s:
+            await s.execute(
+                text(
+                    "INSERT INTO classes (id, school_id, level_id, name, ordinal) "
+                    "VALUES (:id, :s, :l, 'JSS 2', 3)"
+                ),
+                {"id": klass2, "s": world.school_id, "l": world.level_id},
+            )
+            await s.commit()
+        r = await world.client.post(
+            "/api/v1/assessments",
+            json={
+                "term_id": str(world.term_id),
+                "class_id": str(klass2),
+                "subject_id": str(world.subject_id),
+            },
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 201, r.text
+        body = r.json()
+        assert body["template_version_id"] is None
+        assert body["workflow_state"] == "draft"
+
+        # And its sheet is an EMPTY grid — not a 404 — until a template is set.
+        sheet = await world.client.get(
+            f"/api/v1/assessments/{body['id']}/sheet",
+            headers=world.auth(world.admin_token),
+        )
+        assert sheet.status_code == 200
+        assert sheet.json()["components"] == []
+        assert sheet.json()["rows"] == []
+
+        # Entering scores is refused with a clear message while template-less.
+        res = await world.client.put(
+            f"/api/v1/assessments/{body['id']}/scores",
+            json={"rows": [_cell(world.se_ids[0], "CA1", "entered", "5.00")]},
+            headers=world.auth(world.admin_token),
+        )
+        assert res.status_code == 422
+        assert "Attach a template" in res.json()["detail"]
+
+    async def test_list_filters_by_session(self, world) -> None:
+        """The Session dropdown on the web reports a real filter: assessments
+        in THIS session appear; a session with nothing returns empty."""
+        r = await world.client.get(
+            "/api/v1/assessments",
+            params={"session_id": str(world.session_id)},
+            headers=world.auth(world.admin_token),
+        )
+        assert r.status_code == 200
+        assert {a["id"] for a in r.json()["items"]} == {str(world.assessment_id)}
+
+        other_session = uuid4()
+        async with world.maker() as s:
+            await s.execute(
+                text(
+                    "INSERT INTO academic_sessions (id, school_id, name, is_current) "
+                    "VALUES (:id, :s, '2024/2025', false)"
+                ),
+                {"id": other_session, "s": world.school_id},
+            )
+            await s.commit()
+        r2 = await world.client.get(
+            "/api/v1/assessments",
+            params={"session_id": str(other_session)},
+            headers=world.auth(world.admin_token),
+        )
+        assert r2.status_code == 200
+        assert r2.json()["items"] == []
 
     async def test_list_respects_assigned_scope(self, world) -> None:
         """Assigned-scope teacher sees only assessments their assignments

@@ -167,11 +167,17 @@ class IdentityService:
         # A registered (non-revoked, non-pending) device with both present AND
         # matching can sign in. The FIRST login under a school with no active
         # devices registers its device AND mints its token (the owner's
-        # bootstrap ruling). Any unknown device is rejected and recorded
-        # pending for an administrator to approve in Devices; the token is
-        # minted at that device's first login after approval. The gate runs
-        # after credential checks (so it never leaks whether an email exists)
-        # and before any session is created (a rejected device gets nothing).
+        # bootstrap ruling). The school's SUPER ADMIN self-bootstraps too
+        # (owner ruling 2026-12-27): the admin is the approval authority, so a
+        # leftover active device — a sync seed, an E2E device, any other
+        # browser — must never lock the school's own root out of its school.
+        # This closes the bootstrap deadlock where the only approver of a
+        # pending admin browser is the admin, who cannot sign in to approve
+        # it. Any other unknown device is rejected and recorded pending for an
+        # administrator to approve in Devices; the token is minted at that
+        # device's first login after approval. The gate runs after credential
+        # checks (so it never leaks whether an email exists) and before any
+        # session is created (a rejected device gets nothing).
         identity = (device_id or "").strip() or None
         token = (device_token or "").strip() or None
         if identity is None:
@@ -186,16 +192,19 @@ class IdentityService:
 
         if known is None:
             fresh_school = not await self._repo.any_active_device(user.school_id)
-            if fresh_school:
-                # Bootstrap: first login under a school with no active
-                # devices registers this device and mints its token.
+            if fresh_school or user.is_super_admin:
+                # Bootstrap: the first login under a school with no active
+                # devices registers its device and mints its token; a super
+                # admin's unknown browser self-registers the same way even
+                # when other devices exist (owner ruling 2026-12-27).
+                label = "First login device" if fresh_school else "Super admin self-bootstrap"
                 device = await self._repo.create_device(
                     Device(
                         user_id=user.id,
                         school_id=user.school_id,
                         identity=identity,
                         platform=device_platform,
-                        label="First login device",
+                        label=label,
                     )
                 )
                 minted_token = await self._mint_device_token(device)
@@ -222,12 +231,22 @@ class IdentityService:
                 status=403,
             )
         elif known.pending_approval:
-            raise ProblemError(
-                DEVICE_NOT_REGISTERED,
-                "This browser is not yet approved for this school. Have an "
-                "administrator approve it under Devices, then sign in again.",
-                status=403,
-            )
+            if user.is_super_admin:
+                # A pending device of the school's super admin self-approves
+                # (owner ruling 2026-12-27): the admin is the approver, so a
+                # pending row stuck on an admin who cannot sign in — e.g. a
+                # row recorded before this ruling — is resolved by trusting
+                # the root. Flipped to active and minted like an approved
+                # device's first login.
+                known.pending_approval = False
+                minted_token = await self._mint_device_token(known)
+            else:
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This browser is not yet approved for this school. Have an "
+                    "administrator approve it under Devices, then sign in again.",
+                    status=403,
+                )
         else:
             # Active device. First tokenized login (approved, never signed in
             # with a token yet) mints the token; afterwards the presented

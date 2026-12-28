@@ -1134,6 +1134,24 @@ class TestDocuments:
         )
         fake = FakeStorage()
         monkeypatch.setattr("app.documents.storage.get_storage", lambda: fake)
+
+        # The kind re-check must NOT re-run the route's authentication — that
+        # would draw the default per-user rate-limit bucket a second time
+        # (silently halving the configured limit). Count default-bucket draws
+        # across the two download calls below: each request draws exactly one.
+        import app.access.dependency as dependency
+
+        draws = {"default": 0}
+
+        real_check = dependency.check_user_rate_limit
+
+        async def counting_check(*, user_id: str, sensitive: bool) -> None:
+            if not sensitive:
+                draws["default"] += 1
+            await real_check(user_id=user_id, sensitive=sensitive)
+
+        monkeypatch.setattr(dependency, "check_user_rate_limit", counting_check)
+
         r = await w.client.get(
             f"/api/v1/documents/{doc_id}/download", headers=w.auth(w.token("viewer"))
         )
@@ -1142,6 +1160,7 @@ class TestDocuments:
             f"/api/v1/documents/{doc_id}/download", headers=w.auth(w.token("registrar"))
         )
         assert r.status_code == 200, r.text
+        assert draws["default"] == 2  # one per request, never two
 
     async def test_transcript_collects_every_published_term_in_order(
         self, world, monkeypatch

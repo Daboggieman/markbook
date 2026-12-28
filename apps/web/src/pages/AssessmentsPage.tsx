@@ -154,6 +154,7 @@ function CreateAssessmentPanel({
         submitLabel="Create"
         onSubmit={async (f) => {
           const section = String(f.get("section_id") || "");
+          const template = String(f.get("template_version_id") || "");
           await unwrap(
             api.POST("/api/v1/assessments", {
               params: { header: { "Idempotency-Key": newIdempotencyKey() } },
@@ -161,8 +162,9 @@ function CreateAssessmentPanel({
                 term_id: String(f.get("term_id") || ""),
                 class_id: String(f.get("class_id") || ""),
                 subject_id: String(f.get("subject_id") || ""),
-                template_version_id: String(f.get("template_version_id") || ""),
                 ...(section ? { section_id: section } : {}),
+                // Template is optional (owner brief 2026-12-27).
+                ...(template ? { template_version_id: template } : {}),
               },
             }),
           );
@@ -196,6 +198,7 @@ function CreateAssessmentPanel({
         </Field>
         <Field label="Class">
           <select
+            name="class_id"
             value={classId}
             onChange={(e) => setClassId(e.target.value)}
             required
@@ -229,8 +232,8 @@ function CreateAssessmentPanel({
             ))}
           </select>
         </Field>
-        <Field label="Template version (active only)">
-          <select name="template_version_id" required defaultValue="">
+        <Field label="Template version (active; optional)">
+          <select name="template_version_id" defaultValue="">
             <option value="">—</option>
             {ref.versions.map((v) => (
               <option key={v.id} value={v.id}>
@@ -255,6 +258,7 @@ function AssessmentsPageInner() {
   const listQ = usePagedQuery(
     (pageSize, cursor, before) => {
       const query = {
+        ...(sessionId ? { session_id: sessionId } : {}),
         ...(classId ? { class_id: classId } : {}),
         ...(subjectId ? { subject_id: subjectId } : {}),
         ...(state ? { workflow_state: state } : {}),
@@ -263,7 +267,7 @@ function AssessmentsPageInner() {
       };
       return unwrap(api.GET("/api/v1/assessments", { params: { query } }));
     },
-    [classId, subjectId, state],
+    [sessionId, classId, subjectId, state],
   );
   const termName = (id: string): string =>
     ref?.terms.find((t) => t.id === id)?.name ?? id.slice(0, 8);

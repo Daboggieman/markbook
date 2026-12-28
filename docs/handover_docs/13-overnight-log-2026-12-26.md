@@ -115,6 +115,71 @@ noted as covered when the following modules are scanned.
   `login()` would need a `known.user_id == user.id` check. Flagged for the owner; no change made.
 - Continued review pending (next: `sync`, `access`, `documents`, `grading`, `people`, `academic`).
 
+## 5b. Scan completed — remaining modules (2026-12-27)
+
+The overnight list is now finished: `sync`, `access`, `documents`, `grading`, `people`,
+`academic` are all reviewed end to end. **Two real bugs were found and fixed** (verified
+by tests, committed by the owner in `199a2b2`), plus a handful of notes. Nothing else
+rises to a defect.
+
+**Fixed — sync: a bad `value` on one push op crashed the whole batch (500).**
+`sync/service.py` `_apply_op` parsed `Decimal(op.value)` *outside* the per-op
+try/except, so a single non-numeric value (e.g. a client sending `"value": "not-a-number"`
+for a result op) raised `decimal.InvalidOperation` and took the entire `/push` batch
+down with a 500 — every op in the batch, good or bad, lost its outcome. This directly
+violates the sync settlement contract (§11.3: applied/conflict/rejected/duplicate, one
+op's failure must not kill the batch). **Fix:** the parse moved inside the handler and
+returns `("rejected", {"detail": "value is not a decimal", "http_status": 422})`.
+New test `test_non_numeric_value_settles_rejected_not_500` pushes one bad + one good op
+in the same batch and asserts bad→rejected, good→applied (sync suite now 65/65).
+
+**Fixed — documents: transcript download drew the rate-limit bucket twice.**
+`documents/router.py` `download_document` called `require("transcripts.generate")` *from
+inside the handler*, which re-ran the full `_authenticate` dependency chain — including
+`check_user_rate_limit` — so a single download request consumed the default 600/300s
+bucket twice. `dependency.py` carries an explicit warning that a non-sensitive route must
+not draw the default bucket twice (it silently halves the configured limit). **Fix:**
+same-handler re-check now uses the sanctioned pattern `grants = await load_grants(session,
+actor.user_id)` + `authorize(grants, "transcripts.generate", actor=actor)` (the same
+pattern access/router.py and identity's create_user use). `request` was dropped from the
+signature. The existing security test `test_transcript_download_needs_transcripts_permission`
+was extended with a rate-draw counter pinning `draws["default"] == 2` across two requests
+(before the fix it would have been 4).
+
+**Reviewed, clean:**
+- **`sync/`** — router, service, repository, models, schemas. Per-op settlement already
+  correct for the other failure modes; the `value` parse was the only hole. Push ops are
+  validated against the client's own op list; ordering and RLS school scoping look right.
+- **`access/`** — dependency, service, models, repository, router. Sanctioned patterns
+  (load_grants + authorize) used correctly; route-coverage guard in place.
+- **`documents/`** — service, render, storage, jobs, router. Storage keys from UUIDs
+  (no path traversal), presigned downloads time-limited, uploads size/mime-checked
+  server-side, render jobs segregated.
+- **`grading/`** — service, jobs, router. Score/result logic sound; only cosmetic note
+  below.
+- **`people/`** — service, repository, router. Duplicate detection (block at 0.85,
+  report at 0.6), server-side mime/size caps (10 MB) and the 20-document/1-passport cap,
+  version discipline on update/archive/unarchive, `get_student_for_update` FOR UPDATE,
+  storage keys from UUIDs, delete is reference-only (bytes stay — append-only).
+
+**Notes (no change, conscious):**
+- **`academic`** and **`people`** both use `require_any`/`require_with_scope` where a
+  non-sensitive code is OR-ed with a sensitive one; the sensitive bucket (60/300s) is
+  never applied to these routes. Every current caller passes non-sensitive codes, so this
+  is latent, not live — flagged so a future route that adds a sensitive code re-checks.
+- **`people` upload TOCTOU:** the 20-document cap is count-then-insert without a lock, so
+  two truly concurrent uploads to the same student could each pass the count and land
+  doc #21+. Harmless in the pilot (school admin, single operator) but worth a `FOR UPDATE`
+  on the student row if the cap ever matters.
+- **`people` storage-failure orphan:** if the storage `.put` fails after the DB row is
+  flushed, the row stays with `storage_key`/`checksum` empty (doc listed with no bytes).
+  Minor; append-only storage makes it low-stakes.
+- **`grading` mojibake:** em-dashes in `grading/router.py` docstrings were cut/paste-
+  mangled into replacement chars (cosmetic only).
+- **`identity` vs 0014:** the migration note in section 4b stands — `identity` review was
+  done before `0014_device_identity_tokens` landed; the device-token flow deserves a
+  re-look (or a note) when convenient.
+
 ## 6. Files changed this session
 
 | File | Change |
@@ -124,5 +189,14 @@ noted as covered when the following modules are scanned.
 | `apps/api/src/app/platform/config.py` | JWT-secret strength validator (prod/staging gate) |
 | `apps/api/tests/unit/test_config.py` | NEW — 5 tests for the validator |
 | `apps/api/pyproject.toml` | pinned `asyncio_default_fixture_loop_scope` |
+| `apps/api/src/app/sync/service.py` | non-numeric push `value` settles `rejected` (422) instead of 500ing the batch |
+| `apps/api/tests/sync/test_sync_api.py` | NEW test — bad op rejected, good op still applied |
+| `apps/api/src/app/documents/router.py` | download no longer double-draws the rate-limit bucket (`load_grants`+`authorize`) |
+| `apps/api/tests/workflow/test_workflow_api.py` | extended — rate-draw counter pins 1 draw/request |
+| `docs/handover_docs/13-overnight-log-2026-12-26.md` | this log (4b + 5b addenda) |
+
+The two bug fixes + their tests were committed by the owner in `199a2b2`
+("Enhance API security and code quality", 2026-12-27). The only tree change still
+uncommitted is the `test_workflow_api.py` rate-draw extension (owner commits).
 
 Nothing committed — the owner commits/pushes.

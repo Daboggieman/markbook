@@ -72,6 +72,8 @@ export function ReportsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // D1 (owner brief 2026-12-27): multi-select + select-all download.
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
   if (!canReport) {
     return (
@@ -141,6 +143,44 @@ export function ReportsPage() {
     }
   }
 
+  /** D1: bulk download for the selected document ids, then clear the
+   * selection. Each open is a separate audited presigned-URL request. */
+  async function downloadMany(docIds: string[]) {
+    setBusy(true);
+    setError(null);
+    let ok = 0;
+    try {
+      for (const id of docIds) {
+        const res = await unwrap(
+          api.GET("/api/v1/documents/{document_id}/download", {
+            params: { path: { document_id: id } },
+          }),
+        );
+        window.open(res.url, "_blank", "noopener");
+        ok += 1;
+      }
+      setSelected(new Set());
+      setNotice(
+        `Opened ${ok} download${ok === 1 ? "" : "s"} in new tab${ok === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      setError(problemMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const pageIds = docsQ.page.items.map((d) => d.id);
+  const allSelected =
+    pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const toggleAll = () => setSelected(new Set(allSelected ? [] : pageIds));
+  const toggleOne = (id: string) => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next);
+  };
+
   return (
     <section>
       <h2>Reports</h2>
@@ -188,8 +228,27 @@ export function ReportsPage() {
       )}
       {assessmentId && docsQ.page.items.length > 0 && (
         <Panel title="Published documents">
+          <div className="inline-form">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleAll}
+                aria-label="Select all documents on this page"
+              />
+              <span>Select all (this page)</span>
+            </label>
+            <button
+              type="button"
+              disabled={busy || selected.size === 0}
+              onClick={() => downloadMany([...selected])}
+            >
+              Download selected ({selected.size})
+            </button>
+          </div>
           <DataTable
             headers={[
+              "",
               "Student",
               "Kind",
               "Version",
@@ -200,6 +259,14 @@ export function ReportsPage() {
           >
             {docsQ.page.items.map((d: DocumentItem) => (
               <tr key={d.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(d.id)}
+                    onChange={() => toggleOne(d.id)}
+                    aria-label={`Select ${d.student_name ?? d.id}`}
+                  />
+                </td>
                 <td>{d.student_name ?? d.enrolment_id?.slice(0, 8)}</td>
                 <td>{d.kind}</td>
                 <td>v{d.doc_version}</td>

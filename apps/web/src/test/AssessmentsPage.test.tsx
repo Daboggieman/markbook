@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -190,5 +190,30 @@ describe("AssessmentsPage — create-panel reference data (round-1 AS1)", () => 
     const classSelect = await create.findByLabelText("Class");
     await user.selectOptions(classSelect, C1);
     expect(await create.findByText("A")).toBeTruthy();
+  });
+
+  it("creates without a template (owner brief 2026-12-27): omits template_version_id", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    const create = within((await screen.findByText("Create assessment")).closest(".panel")!);
+    await user.selectOptions(await create.findByLabelText("Session"), S1);
+    const termSelect = await create.findByLabelText("Term");
+    await user.selectOptions(termSelect, T1);
+    await user.selectOptions(await create.findByLabelText("Class"), C1);
+    await user.selectOptions(await create.findByLabelText("Subject"), SUBJ);
+    // Leave "Template version (active; optional)" at its default "—".
+    const form = termSelect.closest("form")!;
+    fireEvent.submit(form);
+
+    const post = vi.mocked(api.POST);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const [, opts] = post.mock.calls[0] as unknown as [string, { body: Record<string, string> }];
+    expect(opts.body).toMatchObject({
+      term_id: T1,
+      class_id: C1,
+      subject_id: SUBJ,
+    });
+    expect(opts.body).not.toHaveProperty("template_version_id");
   });
 });

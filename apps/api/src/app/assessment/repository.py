@@ -170,6 +170,7 @@ class AssessmentRepository:
         self,
         school_id: UUID,
         *,
+        session_id: UUID | None = None,
         term_id: UUID | None = None,
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
@@ -182,13 +183,18 @@ class AssessmentRepository:
         """Assessments for the school, newest first, keyset-paginated.
 
         Returns (page_rows, total_for_filter, returned, next_cursor,
-        prev_cursor). `teacher_user_id` narrows to the `assigned` scope
+        prev_cursor). `session_id` (year group) narrows by the assessment's
+        term's session. `teacher_user_id` narrows to the `assigned` scope
         (spec §7.2): the assessment's (term→session, class, section, subject)
         must be covered by one of the teacher's assignments — a NULL
         assignment section/subject means "any section/subject", mirroring
         people.repository's filter.
         """
         stmt = select(Assessment).where(Assessment.school_id == school_id)
+        if session_id is not None:
+            stmt = stmt.join(Term, Term.id == Assessment.term_id).where(
+                Term.session_id == session_id
+            )
         if term_id is not None:
             stmt = stmt.where(Assessment.term_id == term_id)
         if class_id is not None:

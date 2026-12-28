@@ -161,17 +161,20 @@ class AssessmentService:
     async def create_assessment(
         self, school_id: UUID, data: schemas.AssessmentCreate
     ) -> Assessment:
-        """One result set per (term, class, section, subject). The template
-        version must be active — a draft has never been approved for use, a
-        retired one is closed."""
+        """One result set per (term, class, section, subject). A template is
+        optional (owner brief 2026-12-27): when one is given it must be an
+        ACTIVE version — a draft has never been approved for use, a retired
+        one is closed. Without a template the assessment is created and the
+        scoresheet stays empty until a template is attached."""
         await self._one_or_404(Term, school_id=school_id, id_=data.term_id, label="Term")
         await self._one_or_404(Class, school_id=school_id, id_=data.class_id, label="Class")
         await self._one_or_404(Subject, school_id=school_id, id_=data.subject_id, label="Subject")
-        version = await self._repo.get_version(school_id, data.template_version_id)
-        if version is None:
-            raise ProblemError(NOT_FOUND, "Template version not found", status=404)
-        if version.status != "active":
-            raise ProblemError(VALIDATION_ERROR, "Template version is not active")
+        if data.template_version_id is not None:
+            version = await self._repo.get_version(school_id, data.template_version_id)
+            if version is None:
+                raise ProblemError(NOT_FOUND, "Template version not found", status=404)
+            if version.status != "active":
+                raise ProblemError(VALIDATION_ERROR, "Template version is not active")
         existing = await self._repo.get_assessment_by_natural_key(
             school_id,
             term_id=data.term_id,
@@ -210,6 +213,7 @@ class AssessmentService:
         *,
         scope: str,
         actor: Actor,
+        session_id: UUID | None = None,
         term_id: UUID | None = None,
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
@@ -228,6 +232,7 @@ class AssessmentService:
         if scope == "assigned":
             return await self._repo.list_assessments(
                 school_id,
+                session_id=session_id,
                 term_id=term_id,
                 class_id=class_id,
                 subject_id=subject_id,
@@ -241,6 +246,7 @@ class AssessmentService:
             raise ProblemError(PERMISSION_DENIED, "assessments.view requires school or assigned")
         return await self._repo.list_assessments(
             school_id,
+            session_id=session_id,
             term_id=term_id,
             class_id=class_id,
             subject_id=subject_id,
@@ -259,22 +265,28 @@ class AssessmentService:
         term = await self._one_or_404(
             Term, school_id=school_id, id_=assessment.term_id, label="Term"
         )
-        version = await self._repo.get_version(school_id, assessment.template_version_id)
-        if version is None:
-            raise ProblemError(NOT_FOUND, "Template version not found", status=404)
-        definition = schemas.TemplateDefinition.model_validate(version.definition)
-
-        roster = await self._repo.list_sheet_rows(
-            school_id,
-            session_id=term.session_id,
-            class_id=assessment.class_id,
-            section_id=assessment.section_id,
-            subject_id=assessment.subject_id,
-        )
+        if assessment.template_version_id is None:
+            # No template attached yet (owner brief 2026-12-27): an empty
+            # grid until one is chosen; rows stay empty below.
+            roster = []
+            definition = None
+        else:
+            version = await self._repo.get_version(school_id, assessment.template_version_id)
+            if version is None:
+                raise ProblemError(NOT_FOUND, "Template version not found", status=404)
+            definition = schemas.TemplateDefinition.model_validate(version.definition)
+            roster = await self._repo.list_sheet_rows(
+                school_id,
+                session_id=term.session_id,
+                class_id=assessment.class_id,
+                section_id=assessment.section_id,
+                subject_id=assessment.subject_id,
+            )
         existing = {
             (score.subject_enrolment_id, score.component_key): score
             for score in await self._repo.list_scores(school_id, assessment.id)
         }
+        component_keys = definition.component_keys() if definition is not None else set()
         rows = [
             schemas.SheetRow(
                 subject_enrolment_id=se_id,
@@ -285,7 +297,7 @@ class AssessmentService:
                     key: schemas.ScoreCell.model_validate(score)
                     for key, score in (
                         (ck, existing[(se_id, ck)])
-                        for ck in definition.component_keys()
+                        for ck in component_keys
                         if (se_id, ck) in existing
                     )
                 },
@@ -295,7 +307,7 @@ class AssessmentService:
         return schemas.ScoreSheetResponse(
             assessment_id=assessment.id,
             workflow_state=assessment.workflow_state,
-            components=definition.components,
+            components=definition.components if definition is not None else [],
             rows=rows,
         )
 
@@ -498,6 +510,11 @@ class AssessmentService:
         `"code": VERSION_CONFLICT` so the web path can answer 409 when
         staleness, not validation, is the only problem.
         """
+        if assessment.template_version_id is None:
+            raise ProblemError(
+                VALIDATION_ERROR,
+                "Attach a template to this assessment before entering or importing scores",
+            )
         version = await self._repo.get_version(school_id, assessment.template_version_id)
         if version is None:
             raise ProblemError(NOT_FOUND, "Template version not found", status=404)

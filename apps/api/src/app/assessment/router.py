@@ -121,8 +121,8 @@ async def create_assessment(
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AssessmentResponse:
-    """One result set per (term, class, section, subject); the template
-    version must be active."""
+    """One result set per (term, class, section, subject); a chosen template
+    version must be active, but choosing one is optional (owner brief)."""
     service = AssessmentService(session)
     row = await service.create_assessment(actor.school_id, body)
     await session.commit()
@@ -133,6 +133,7 @@ async def create_assessment(
 async def list_assessments(
     auth: tuple[Actor, str] = Depends(require_with_scope("assessments.view")),
     session=Depends(get_actor_db),
+    session_id: UUID | None = Query(default=None),
     term_id: UUID | None = Query(default=None),
     class_id: UUID | None = Query(default=None),
     subject_id: UUID | None = Query(default=None),
@@ -152,6 +153,7 @@ async def list_assessments(
         actor.school_id,
         scope=scope,
         actor=actor,
+        session_id=session_id,
         term_id=term_id,
         class_id=class_id,
         subject_id=subject_id,

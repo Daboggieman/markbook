@@ -19,7 +19,14 @@
  * round-1 U1.
  */
 import type { components } from "@markbook/api-client";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
@@ -177,6 +184,112 @@ function AddPermissionForm({
   );
 }
 
+/** C1 (owner brief 2026-12-27): the batch permission picker is a TRUE overlay
+ * dropdown — it floats over the page (positioned vs the toggle button), never
+ * pushes content down. Clicking outside, or Esc, closes it. The checkboxes and
+ * Scope select live INSIDE the role form so FormData still collects them. */
+function AddRoleForm({
+  catalogue,
+  onDone,
+}: {
+  catalogue: PermissionResponse[];
+  onDone: () => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (!picking) return;
+    const onDoc = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key === "Escape") setPicking(false);
+        return;
+      }
+      // Stay open for any input INSIDE this form (including the submit
+      // button) so FormData still sees the checkboxes when the form submits.
+      if (formRef.current?.contains(e.target as Node)) return;
+      setPicking(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onDoc);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onDoc);
+    };
+  }, [picking]);
+
+  return (
+    <form
+      ref={formRef}
+      className="inline-form"
+      onSubmit={async (e: FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        setBusy(true);
+        setError(null);
+        const form = e.currentTarget;
+        try {
+          const f = new FormData(form);
+          const name = String(f.get("name") || "").trim();
+          if (!name) {
+            setError("Role name is required.");
+            return;
+          }
+          const description = String(f.get("description") || "").trim() || null;
+          const scope = String(f.get("scope") || "school");
+          const picked = catalogue
+            .filter((p) => f.get(`perm_${p.code}`) === "on")
+            .map((p) => [p.code, scope] as [string, string]);
+          await api.POST("/api/v1/roles", {
+            params: { header: { "Idempotency-Key": newIdempotencyKey() } },
+            body: { name, description, permission_ids: picked },
+          });
+          form.reset();
+          onDone();
+        } catch (err) {
+          setError(problemMessage(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <Field label="Name">
+        <input name="name" required minLength={2} />
+      </Field>
+      <Field label="Description">
+        <input name="description" />
+      </Field>
+      <div className="overlay-wrap">
+        <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+          Pick permissions
+        </button>
+        {picking && (
+          <div className="overlay-menu" role="menu">
+            <p className="dim">Permissions for this role (pick any).</p>
+            <div className="check-grid">
+              {catalogue.map((p) => (
+                <label key={p.code} className="check">
+                  <input type="checkbox" name={`perm_${p.code}`} />
+                  <span>{p.code}</span>
+                </label>
+              ))}
+            </div>
+            <div className="scope-row">
+              <ScopeSelect name="scope" defaultValue="school" />
+              <p className="dim">Applied to every permission checked above.</p>
+            </div>
+          </div>
+        )}
+      </div>
+      <button type="submit" disabled={busy}>
+        Add role
+      </button>
+      {error && <ErrorBanner message={error} />}
+    </form>
+  );
+}
+
 export function RolesPage() {
   const { profile } = useAuth();
   const canView = hasPermission(profile, "roles.view");
@@ -216,47 +329,7 @@ export function RolesPage() {
         <Panel
           title="Roles"
           actions={
-            canManage && (
-              <InlineForm
-                submitLabel="Add role"
-                onSubmit={async (f) => {
-                  setError(null);
-                  const name = String(f.get("name") || "").trim();
-                  const description = String(f.get("description") || "").trim() || null;
-                  const scope = String(f.get("scope") || "school");
-                  const picked = catalogue
-                    .filter((p) => f.get(`perm_${p.code}`) === "on")
-                    .map((p) => [p.code, scope] as [string, string]);
-                  await api.POST("/api/v1/roles", {
-                    params: { header: { "Idempotency-Key": newIdempotencyKey() } },
-                    body: { name, description, permission_ids: picked },
-                  });
-                  reload();
-                }}
-              >
-                <Field label="Name">
-                  <input name="name" required minLength={2} />
-                </Field>
-                <Field label="Description">
-                  <input name="description" />
-                </Field>
-                <details>
-                  <summary>Pick permissions</summary>
-                  <div className="check-grid">
-                    {catalogue.map((p) => (
-                      <label key={p.code} className="check">
-                        <input type="checkbox" name={`perm_${p.code}`} />
-                        <span>{p.code}</span>
-                      </label>
-                    ))}
-                  </div>
-                  <div className="scope-row">
-                    <ScopeSelect name="scope" defaultValue="school" />
-                    <p className="dim">Applied to every permission checked above.</p>
-                  </div>
-                </details>
-              </InlineForm>
-            )
+            canManage && <AddRoleForm catalogue={catalogue} onDone={reload} />
           }
         >
           {rolesQ.loading && <Loading />}

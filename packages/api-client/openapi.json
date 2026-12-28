@@ -722,7 +722,7 @@
           "access"
         ],
         "summary": "Delete Role",
-        "description": "Delete a custom role. Super-admin and preset roles are protected; a\nrole still held by users is deleted with its grants (the users keep the\nrole's current permissions until the next token refresh re-reads them).",
+        "description": "Delete a custom role. Super-admin and preset roles are protected.\nBecause grants are re-read from the database on every request, deleting a\nrole revokes it from its holders IMMEDIATELY (the cascade drops the\nuser-role junctions and the role's permission grants).",
         "operationId": "delete_role_api_v1_roles__role_id__delete",
         "parameters": [
           {
@@ -831,7 +831,7 @@
           "access"
         ],
         "summary": "List User Roles",
-        "description": "Roles the user holds \u2014 the per-user management screen reads this.",
+        "description": "Roles the user holds \u2014 the per-user management screen reads this.\nThe target user must be in the actor's school (RLS would hide foreign\nrows anyway; this keeps the API surface consistent with assign/revoke).",
         "operationId": "list_user_roles_api_v1_users__user_id__roles_get",
         "parameters": [
           {
@@ -942,7 +942,7 @@
           "access"
         ],
         "summary": "Revoke Role From User",
-        "description": "Revoke one role grant.",
+        "description": "Revoke one role grant. Both the user and the role must live in the\nactor's school (RLS would block a foreign grant revoke anyway; this keeps\nthe responses clean instead of a silent no-op).",
         "operationId": "revoke_role_from_user_api_v1_users__user_id__roles__role_id__delete",
         "parameters": [
           {
@@ -3012,6 +3012,23 @@
         "operationId": "list_assessments_api_v1_assessments_get",
         "parameters": [
           {
+            "name": "session_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
             "name": "term_id",
             "in": "query",
             "required": false,
@@ -4446,7 +4463,7 @@
           "documents"
         ],
         "summary": "Download Document",
-        "description": "A signed, short-lived download URL for a published document.\n\nThe permission follows the document's kind: transcripts demand\ntranscripts.generate even when the caller holds reports.view (the\nrequire() dependency itself re-checks, its own session and grants).\nEvery download is audited (08-security-and-operations).",
+        "description": "A signed, short-lived download URL for a published document.\n\nThe permission follows the document's kind: transcripts demand\ntranscripts.generate even when the caller holds reports.view (re-checked\nagainst the caller's grants below \u2014 the same session and grants the route\nauthenticated with). Every download is audited\n(08-security-and-operations).",
         "operationId": "download_document_api_v1_documents__document_id__download_get",
         "parameters": [
           {
@@ -4490,7 +4507,7 @@
           "sync"
         ],
         "summary": "Register Device",
-        "description": "Register a device for offline work (spec \u00a711.1 step 1). The per-device\nkey comes back ONCE \u2014 this response is its only delivery.",
+        "description": "Register a device for offline work (spec \u00a711.1 step 1). A fresh\nper-device key is returned for the client to keep (shown once, never\nretrievable again) \u2014 today it is informational only: sync requests\nauthenticate with the JWT plus `x-device-id` (server-confirmed active +\nowned). The key is retained for future offline re-authentication.",
         "operationId": "register_device_api_v1_sync_devices_register_post",
         "parameters": [
           {
@@ -5041,8 +5058,15 @@
             "title": "Subject Id"
           },
           "template_version_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Template Version Id"
           }
         },
@@ -5050,8 +5074,7 @@
         "required": [
           "term_id",
           "class_id",
-          "subject_id",
-          "template_version_id"
+          "subject_id"
         ],
         "title": "AssessmentCreate"
       },
@@ -5090,8 +5113,15 @@
             "title": "Subject Id"
           },
           "template_version_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Template Version Id"
           },
           "workflow_state": {

@@ -11,6 +11,10 @@ service layer, on fresh schools where the bootstrap can be observed:
      rejected even when the identity is known (cleared browser data).
   5. Revoking the ONLY device re-opens the bootstrap (never locked out);
      revoking one of several bars it while another active device exists.
+  6. A super admin self-bootstraps: an unknown browser of the school's
+     root registers + mints even while other devices exist, and a pending
+     row of theirs self-approves (owner ruling 2026-12-27) — leftover
+     devices can never lock the school's own admin out of their school.
 A login without a device identity is rejected.
 """
 
@@ -62,7 +66,9 @@ def fake_redis(monkeypatch) -> _FakeRedis:
     return fake
 
 
-async def _seed_user(maker: async_sessionmaker, email: str) -> tuple[UUID, UUID]:
+async def _seed_user(
+    maker: async_sessionmaker, email: str, *, super_admin: bool = False
+) -> tuple[UUID, UUID]:
     """A fresh school + one active user in it."""
     school_id, user_id = uuid4(), uuid4()
     pw = hash_password(PASSWORD)
@@ -75,9 +81,15 @@ async def _seed_user(maker: async_sessionmaker, email: str) -> tuple[UUID, UUID]
             text(
                 "INSERT INTO users (id, school_id, email, username, password_hash, "
                 "is_super_admin, status, token_version, failed_login_count) "
-                "VALUES (:id, :school, :email, 'gateuser', :pw, false, 'active', 1, 0)"
+                "VALUES (:id, :school, :email, 'gateuser', :pw, :admin, 'active', 1, 0)"
             ),
-            {"id": str(user_id), "school": str(school_id), "email": email, "pw": pw},
+            {
+                "id": str(user_id),
+                "school": str(school_id),
+                "email": email,
+                "pw": pw,
+                "admin": super_admin,
+            },
         )
         await s.commit()
     return school_id, user_id
@@ -345,3 +357,47 @@ async def test_database_stores_only_the_token_hash_never_the_raw_token(
     again = await _login(maker, school, "owner@g.local", "DEV-A", token=token)
     assert again is None
     assert await _token_hash_of(maker, school, "DEV-A") == stored
+
+
+async def test_super_admin_self_bootstraps_unknown_device_while_other_devices_exist(
+    maker: async_sessionmaker, fake_redis: _FakeRedis
+) -> None:
+    school, _ = await _seed_user(maker, "owner@admin.local", super_admin=True)
+    await _seed_extra_user(maker, school, "minion@teacher.local")
+
+    # The school's first device is the teacher's (fresh-school bootstrap).
+    assert await _login(maker, school, "minion@teacher.local", "TEACHER-A") is not None
+
+    # The super admin's brand-new browser self-registers + mints without an
+    # approver — leftover devices can no longer lock the root out (the deadlock
+    # the owner reported on 2026-12-27).
+    token = await _login(maker, school, "owner@admin.local", "ADMIN-B")
+    assert token is not None
+    _, pending = await _device_id_of(maker, school, "ADMIN-B")
+    assert pending is False  # registered straight through, never pending
+
+    # And it signs in from then on with the minted token.
+    assert await _login(maker, school, "owner@admin.local", "ADMIN-B", token) is None
+
+
+async def test_super_admin_pending_device_self_approves(
+    maker: async_sessionmaker, fake_redis: _FakeRedis
+) -> None:
+    from app.identity.repository import IdentityRepository
+
+    school, user = await _seed_user(maker, "owner@admin.local", super_admin=True)
+    await _seed_extra_user(maker, school, "minion@teacher.local")
+    assert await _login(maker, school, "minion@teacher.local", "TEACHER-A") is not None
+
+    # A pending row recorded before this ruling (as the old gate would have for
+    # an unknown browser) carries the super admin's identity.
+    async with maker() as s:
+        await set_tenant_context(s, str(school))
+        await IdentityRepository(s).create_pending_device(school, user, "ADMIN-STUCK")
+        await s.commit()
+
+    # Logging in from that pending device self-approves + mints its token.
+    token = await _login(maker, school, "owner@admin.local", "ADMIN-STUCK")
+    assert token is not None
+    _, pending = await _device_id_of(maker, school, "ADMIN-STUCK")
+    assert pending is False

@@ -286,6 +286,15 @@ export function ScoreSheetPage() {
           </button>
         </div>
       )}
+      {sheet.components.length === 0 ? (
+        <Panel title="No template attached">
+          <p className="hint">
+            This assessment was created without a scoring template, so there is
+            nothing to enter scores against yet. Attach an active template to
+            build the score grid.
+          </p>
+        </Panel>
+      ) : (
       <Panel title={`${sheet.rows.length} students`}>
         <table className="data-table score-grid">
           <thead>
@@ -367,6 +376,7 @@ export function ScoreSheetPage() {
           <p className="hint">Scores are frozen in the {sheet.workflow_state} state.</p>
         )}
       </Panel>
+      )}
       <WorkflowBar sheet={sheet} onChanged={sheetQ.reload} disabled={offline} />
     </section>
   );

@@ -348,6 +348,95 @@ button.btn-danger:hover:not(:disabled) {
   font-weight: 600;
 }
 
+/* --- dashboard stat tiles (owner brief F2 starter) --- */
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.stat-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+
+.stat-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+/* --- overlay dropdown (owner brief C1) --- */
+
+.overlay-wrap {
+  position: relative;
+}
+
+.overlay-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 30;
+  min-width: 19rem;
+  max-width: 24rem;
+  max-height: 20rem;
+  overflow: auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-strong, var(--shadow));
+  padding: 0.75rem;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.overlay-menu .check-grid {
+  max-height: 12rem;
+  overflow: auto;
+}
+
+/* --- student detail passport (owner brief A1) --- */
+
+.detail-head {
+  display: flex;
+  gap: 1.25rem;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.detail-fields {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.passport-photo {
+  width: 96px;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  flex: none;
+}
+
+.no-photo {
+  flex: none;
+}
+
 /* --- forms --- */
 
 .inline-form {
