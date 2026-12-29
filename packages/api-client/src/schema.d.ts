@@ -49,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Password login. Throttled per (email, IP) and per IP (spec Â§7.1).
+         * @description Password login. Throttled per (email, IP) and per IP (spec §7.1).
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -89,7 +89,7 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description Revoke the current session (spec Â§7.1).
+         * @description Revoke the current session (spec §7.1).
          *
          *     Self-service: any signed-in principal may end their OWN session — a
          *     permission gate here (e.g. sessions.manage) would 403 every ordinary
@@ -239,7 +239,7 @@ export interface paths {
          * Change User Status
          * @description Change a user's status (active/suspended/deactivated).
          *
-         *     Deactivating the last active Super Admin returns 409 (spec Â§7.1 D9).
+         *     Deactivating the last active Super Admin returns 409 (spec §7.1 D9).
          */
         patch: operations["change_user_status_api_v1_auth_users__user_id__patch"];
         trace?: never;
@@ -402,6 +402,124 @@ export interface paths {
          *     the responses clean instead of a silent no-op).
          */
         delete: operations["revoke_role_from_user_api_v1_users__user_id__roles__role_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit Events
+         * @description Newest-first review of the school's event log (spec §6.6).
+         */
+        get: operations["list_audit_events_api_v1_audit_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List System Alerts
+         * @description Newest-first, keyset-paginated view of EVERY school's alerts (the alert
+         *     box the audit-cron break writes into).
+         */
+        get: operations["list_system_alerts_api_v1_system_alerts_get"];
+        put?: never;
+        /**
+         * Post System Alert
+         * @description Operator posts a notification / update alert (internal system comms).
+         *
+         *     `school_id` may name the school it is about, or be omitted for a
+         *     system-wide notice.
+         */
+        post: operations["post_system_alert_api_v1_system_alerts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/schools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List School Registry
+         * @description The registry: every school using markbook (tenant root has no RLS).
+         */
+        get: operations["list_school_registry_api_v1_system_schools_get"];
+        put?: never;
+        /**
+         * Register School
+         * @description Operator registers a new school before it starts using markbook.
+         */
+        post: operations["register_school_api_v1_system_schools_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/schools/{school_id}/footing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * School Footing
+         * @description A registered school's footprint. `devices`/`users` are RLS tenant
+         *     tables, so this transaction is re-scoped to the named school first.
+         */
+        get: operations["school_footing_api_v1_system_schools__school_id__footing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/schools/{school_id}/devices/{device_id}/approve-first": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve First Device
+         * @description Operator approves a school's FIRST login device (bootstrap gate).
+         *
+         *     The school has no local device manager yet, so its bootstrap browser sits
+         *     pending; this lets the governing operator let that one through. The write
+         *     re-scopes the transaction to the named school (device RLS), and the
+         *     service bounds by that school + pending — nothing else qualifies.
+         */
+        post: operations["approve_first_device_api_v1_system_schools__school_id__devices__device_id__approve_first_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1171,8 +1289,8 @@ export interface paths {
         /**
          * Create Scheme
          * @description Save a scheme definition: a new name starts at draft version 1, an
-         *     existing name creates the NEXT version â€” editing never rewrites an
-         *     existing version (spec Â§9.4).
+         *     existing name creates the NEXT version — editing never rewrites an
+         *     existing version (spec §9.4).
          */
         post: operations["create_scheme_api_v1_grading_schemes_post"];
         delete?: never;
@@ -1209,7 +1327,7 @@ export interface paths {
         put?: never;
         /**
          * Activate Scheme
-         * @description Draft â†’ active; the previously active version of the same scheme name
+         * @description Draft → active; the previously active version of the same scheme name
          *     is retired. Processing cites an exact version, so retiring changes
          *     nothing already recorded.
          */
@@ -1231,9 +1349,9 @@ export interface paths {
         put?: never;
         /**
          * Process Results
-         * @description Queue result processing (202 â€” async, spec Â§8). The body names the
+         * @description Queue result processing (202 — async, spec §8). The body names the
          *     scheme VERSION to use; the template version is the one the assessment
-         *     pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
+         *     pins. Recalculation is explicit and creates a NEW run (spec §9.4); the
          *     job's progress is at GET /jobs/{job_id}.
          *
          *     Idempotent: a retry with the same key and body returns the stored 202
@@ -1619,6 +1737,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sync/devices/{device_id}/re-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reregister Device
+         * @description Put a revoked login device back into the pending-approval queue (owner
+         *     ruling 2026-12-29): same browser identity can be approved and re-tokenise
+         *     instead of being locked out forever. A `devices.manage` holder may
+         *     re-register any school device; everyone else only their own.
+         */
+        post: operations["reregister_device_api_v1_sync_devices__device_id__re_register_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sync/push": {
         parameters: {
             query?: never;
@@ -1832,6 +1973,39 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** AuditEventItem */
+        AuditEventItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Action */
+            action: string;
+            /** Entity Type */
+            entity_type: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason */
+            reason: string | null;
+            /** Request Id */
+            request_id: string | null;
+        };
         /** BatchScoreUpsert */
         BatchScoreUpsert: {
             /** Rows */
@@ -1841,7 +2015,10 @@ export interface components {
         Body_upload_student_document_api_v1_students__student_id__documents_post: {
             /** Kind */
             kind: string;
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
             /** Description */
             description?: string | null;
@@ -2493,10 +2670,54 @@ export interface components {
             /** Totp Code */
             totp_code: string;
         };
+        /**
+         * NewSchoolIn
+         * @description Register a school into the universal system (operator's job).
+         */
+        NewSchoolIn: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * NewSystemAlertIn
+         * @description An operator-written notice/update-alert (internal system communication).
+         */
+        NewSystemAlertIn: {
+            /** School Id */
+            school_id?: string | null;
+            /**
+             * Code
+             * @default system.notice
+             */
+            code: string;
+            /**
+             * Severity
+             * @default info
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "critical";
+            /** Details */
+            details?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** Page[AssessmentResponse] */
         Page_AssessmentResponse_: {
             /** Items */
             items: components["schemas"]["AssessmentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[AuditEventItem] */
+        Page_AuditEventItem_: {
+            /** Items */
+            items: components["schemas"]["AuditEventItem"][];
             /** Total */
             total: number;
             /** Page Size */
@@ -2549,6 +2770,19 @@ export interface components {
         Page_StudentResponse_: {
             /** Items */
             items: components["schemas"]["StudentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[SystemAlertItem] */
+        Page_SystemAlertItem_: {
+            /** Items */
+            items: components["schemas"]["SystemAlertItem"][];
             /** Total */
             total: number;
             /** Page Size */
@@ -3032,6 +3266,34 @@ export interface components {
             created_at: string;
         };
         /**
+         * SchoolFootingOut
+         * @description A registered school's footprint (RLS-corrected per-school counts).
+         */
+        SchoolFootingOut: {
+            /** Device Count */
+            device_count: number;
+            /** Active User Count */
+            active_user_count: number;
+        };
+        /**
+         * SchoolRegistryItem
+         * @description One school in the universal registry (operator's console list).
+         */
+        SchoolRegistryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
          * ScoreCell
          * @description One entered cell on the sheet (from the scores table).
          */
@@ -3442,6 +3704,31 @@ export interface components {
         SyncPushResponse: {
             /** Results */
             results: components["schemas"]["SyncOpResult"][];
+        };
+        /** SystemAlertItem */
+        SystemAlertItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** School Id */
+            school_id: string | null;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Severity */
+            severity: string;
+            /** Code */
+            code: string;
+            /** Details */
+            details: {
+                [key: string]: unknown;
+            } | null;
+            /** Seen */
+            seen: boolean;
         };
         /** TeacherAssignmentCreate */
         TeacherAssignmentCreate: {
@@ -4455,6 +4742,227 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_audit_events_api_v1_audit_events_get: {
+        parameters: {
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AuditEventItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_system_alerts_api_v1_system_alerts_get: {
+        parameters: {
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_SystemAlertItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_system_alert_api_v1_system_alerts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSystemAlertIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemAlertItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_school_registry_api_v1_system_schools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolRegistryItem"][];
+                };
+            };
+        };
+    };
+    register_school_api_v1_system_schools_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSchoolIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolRegistryItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    school_footing_api_v1_system_schools__school_id__footing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                school_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolFootingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_first_device_api_v1_system_schools__school_id__devices__device_id__approve_first_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                school_id: string;
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
                     };
                 };
             };
@@ -6866,6 +7374,41 @@ export interface operations {
         };
     };
     approve_device_api_v1_sync_devices__device_id__approve_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reregister_device_api_v1_sync_devices__device_id__re_register_post: {
         parameters: {
             query?: never;
             header: {

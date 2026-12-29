@@ -7,6 +7,8 @@ interface NavItem {
   label: string;
   /** The permission that makes the item visible — UX filter only. */
   permission?: string;
+  /** Universal-system console: only the markbook operator sees it. */
+  superAdminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -19,6 +21,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/reports", label: "Reports", permission: "reports.view" },
   // self-service: every signed-in user owns devices
   { to: "/devices", label: "Devices" },
+  // the universal governing console (Phase 8) — operator only
+  { to: "/system", label: "System", superAdminOnly: true },
 ];
 
 export function ShellPage() {
@@ -26,7 +30,9 @@ export function ShellPage() {
   const navigate = useNavigate();
 
   const visible = NAV_ITEMS.filter(
-    (item) => !item.permission || hasPermission(profile, item.permission),
+    (item) =>
+      (!item.permission || hasPermission(profile, item.permission)) &&
+      (!item.superAdminOnly || profile?.is_super_admin),
   );
 
   return (

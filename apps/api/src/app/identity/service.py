@@ -656,3 +656,34 @@ class IdentityService:
         if device.revoked_at is None:
             await self._repo.revoke_device(device.id)
         return True
+
+    async def reregister_device(
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        device_id: uuid.UUID,
+        is_manager: bool = False,
+    ) -> bool:
+        """Re-register a revoked login device (owner ruling 2026-12-29).
+
+        A revoked browser identity could never sign in again — the revoked row
+        was returned forever, so the error copy "have an administrator register
+        it again under Devices" was not actually possible. This makes it true:
+        the device returns to `pending_approval` with its token hash cleared,
+        so the same browser identity can be approved afresh and complete a new
+        tokenized login. Only login-gated (`identity`-carrying) and revoked
+        devices qualify; re-registering an active device is refused (False →
+        404), mirroring revoke's scoping (managers may touch any school device,
+        everyone else only their own)."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id:
+            return False
+        if device.user_id != user_id and not is_manager:
+            return False
+        if device.revoked_at is None or device.identity is None:
+            return False
+        device.revoked_at = None
+        device.pending_approval = True
+        device.identity_token_hash = None
+        return True

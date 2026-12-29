@@ -216,4 +216,55 @@ describe("DevicesPage", () => {
       }),
     );
   });
+
+  it("re-registers this browser's own revoked login device back to the queue", async () => {
+    // `deviceIdentity()` resolves to "test-device-id" in this suite, so a
+    // revoked login device carrying that identity is this browser.
+    const revokedLogin = {
+      ...activeDevice,
+      id: D2,
+      label: "Old browser",
+      identity: "test-device-id",
+      revoked_at: "2026-12-02T07:00:00Z",
+    } as DeviceItem;
+    mockGets([revokedLogin]);
+    const user = userEvent.setup();
+    mockedPost.mockResolvedValue({
+      data: { pending_approval: true },
+      error: undefined,
+      response: new Response(),
+    } as never);
+    renderDevices();
+
+    await user.click(await screen.findByRole("button", { name: /Re-register/ }));
+    await waitFor(() =>
+      expect(mockedPost).toHaveBeenCalledWith(
+        "/api/v1/sync/devices/{device_id}/re-register",
+        { params: { header: { "Idempotency-Key": "test-key" }, path: { device_id: D2 } } },
+      ),
+    );
+  });
+
+  it("hides re-register for someone else's device without manage, and for sync devices", async () => {
+    const otherRevokedLogin = {
+      ...activeDevice,
+      id: D2,
+      label: "Other's browser",
+      identity: "someone-else",
+      revoked_at: "2026-12-02T07:00:00Z",
+    } as DeviceItem;
+    const revokedSync = {
+      ...activeDevice,
+      id: "00000000-0000-7000-8000-0000000000d3",
+      label: "Old sync tablet",
+      revoked_at: "2026-12-02T07:00:00Z",
+    } as DeviceItem;
+    mockGets([otherRevokedLogin, revokedSync]);
+    renderDevices();
+
+    expect(await screen.findByText("Other's browser")).toBeTruthy();
+    expect(screen.getByText("Old sync tablet")).toBeTruthy();
+    // no devices.manage, not this browser → no re-register affordance
+    expect(screen.queryByRole("button", { name: /Re-register/ })).toBeNull();
+  });
 });

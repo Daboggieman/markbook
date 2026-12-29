@@ -18,7 +18,7 @@ import redis.asyncio as aioredis
 from fastapi import Header
 
 from app.platform.config import get_settings
-from app.platform.errors import VALIDATION_ERROR, ProblemError
+from app.platform.errors import CONFLICT, VALIDATION_ERROR, ProblemError
 
 _redis: aioredis.Redis | None = None
 
@@ -80,28 +80,76 @@ async def idempotent_response(
 
     `handler` is an async callable taking no args, returning (status_code, body_dict).
     A reused key with a different body is rejected rather than silently replayed.
+
+    Concurrency: the run is guarded by an atomic `SET ... NX` claim, so two
+    simultaneous requests with the same key cannot both invoke the handler —
+    the loser polls for the winner's stored response and replays it (or raises
+    409 if the winner is still running after the poll budget). A handler that
+    raises releases its claim, so the client's retry re-runs against the
+    reverted transaction (a failed request is not a settled response).
     """
     r = get_redis()
     settings = get_settings()
-    redis_key = _redis_key(key)
+    claim_key = f"{_redis_key(key)}:claim"
+    done_key = f"{_redis_key(key)}:done"
     fingerprint = _fingerprint(payload)
 
-    stored_raw = await r.get(_redis_key(key))
-    if stored_raw is not None:
-        stored = _parse_stored(stored_raw)
-        if stored is not None:
-            if stored.get("fingerprint") != fingerprint:
-                raise ProblemError(
-                    VALIDATION_ERROR,
-                    "Idempotency-Key was already used with a different request body",
-                    status=422,
-                )
-            return int(stored["status"]), stored["body"]
+    async def replay_or_none(raw: str) -> tuple[int, dict[str, Any]] | None:
+        """Return the stored (status, body) for a matching fingerprint, or
+        None when the record is corrupt/absent (old contract: re-run)."""
+        stored = _parse_stored(raw)
+        if stored is None:
+            return None
+        if stored.get("fingerprint") != fingerprint:
+            raise ProblemError(
+                VALIDATION_ERROR,
+                "Idempotency-Key was already used with a different request body",
+                status=422,
+            )
+        return int(stored["status"]), stored["body"]
 
-    status, body = await handler()
-    await r.set(
-        redis_key,
-        json.dumps({"fingerprint": fingerprint, "status": status, "body": body}, default=str),
-        ex=settings.idempotency_key_ttl_seconds,
+    stored_raw = await r.get(done_key)
+    if stored_raw is not None:
+        settled = await replay_or_none(stored_raw)
+        if settled is not None:
+            return settled
+
+    claimed = await r.set(claim_key, "1", nx=True, ex=settings.idempotency_key_ttl_seconds)
+    if claimed:
+        try:
+            status, body = await handler()
+        except Exception:
+            await r.delete(claim_key)  # release — a retry may re-attempt
+            raise
+        await r.set(
+            done_key,
+            json.dumps({"fingerprint": fingerprint, "status": status, "body": body}, default=str),
+            ex=settings.idempotency_key_ttl_seconds,
+        )
+        await r.delete(claim_key)
+        return status, body
+
+    # Another request holds the claim. Wait (bounded) for its stored response,
+    # then replay it — never run the handler twice (the double-run fix).
+    for _ in range(_POLL_ATTEMPTS):
+        await _sleep(_POLL_SLEEP_SECONDS)
+        settled_raw = await r.get(done_key)
+        if settled_raw is not None:
+            settled = await replay_or_none(settled_raw)
+            if settled is not None:
+                return settled
+    raise ProblemError(
+        CONFLICT,
+        "This request is already being processed; retry in a moment",
+        status=409,
     )
-    return status, body
+
+
+_POLL_ATTEMPTS = 20
+_POLL_SLEEP_SECONDS = 0.1
+
+
+async def _sleep(seconds: float) -> None:
+    import asyncio
+
+    await asyncio.sleep(seconds)

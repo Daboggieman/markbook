@@ -125,6 +125,34 @@ async def approve_device(
     return {"approved": True}
 
 
+@router.post("/devices/{device_id}/re-register", response_model=dict[str, bool])
+async def reregister_device(
+    device_id: uuid.UUID,
+    _key: str = Depends(require_idempotency_key),
+    actor: Actor = Depends(authenticated()),
+    session=Depends(get_actor_db),
+) -> dict[str, bool]:
+    """Put a revoked login device back into the pending-approval queue (owner
+    ruling 2026-12-29): same browser identity can be approved and re-tokenise
+    instead of being locked out forever. A `devices.manage` holder may
+    re-register any school device; everyone else only their own."""
+    from app.identity.service import IdentityService
+
+    grants = await load_grants(session, actor.user_id)
+    ok = await IdentityService(session).reregister_device(
+        user_id=actor.user_id,
+        school_id=actor.school_id,
+        device_id=device_id,
+        is_manager=any(code == "devices.manage" for code, _scope in grants),
+    )
+    await session.commit()
+    if not ok:
+        from app.platform.errors import ProblemError
+
+        raise ProblemError("NOT_FOUND", "No revoked device to re-register", status=404)
+    return {"pending_approval": True}
+
+
 @router.post("/push", response_model=schemas.SyncPushResponse)
 async def push(
     body: schemas.SyncPushRequest,

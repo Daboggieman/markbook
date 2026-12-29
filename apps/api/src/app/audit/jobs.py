@@ -15,12 +15,11 @@ from sqlalchemy import text
 async def verify_chains(ctx: dict[str, Any]) -> None:
     """One pass over every school with audit events; a broken chain alerts.
 
-    The product has no alerting transport yet (pilot phase), so the "alert"
-    is a structured error log line plus a monotonic Prometheus counter that
-    alarm tooling can page on once one lands. The job is read-only and
-    idempotent, so arq re-runs and manual re-enqueues are safe. A school with
-    no events verifies trivially (empty chain = ok).
-    """
+    The alert lands in the universal system: a `system_alerts` row per
+    broken school (item 5) the operator's console surfaces, plus a monotonic
+    Prometheus counter for paging. The job is read-only and idempotent, so
+    arq re-runs and manual re-enqueues are safe. A school with
+    no events verifies trivially (empty chain = ok)."""
     from app.audit.service import verify_school_chain
     from app.platform.db import get_sessionmaker
     from app.platform.logging import get_logger
@@ -36,6 +35,7 @@ async def verify_chains(ctx: dict[str, Any]) -> None:
         school_ids = [row[0] for row in result.all()]
 
     broken = 0
+    broken_schools: list[tuple[Any, int, list[str]]] = []
     for school_id in school_ids:
         async with maker() as session:
             ok, errors = await verify_school_chain(session, school_id)
@@ -44,11 +44,35 @@ async def verify_chains(ctx: dict[str, Any]) -> None:
         else:
             broken += 1
             metrics.audit_chain_breaks.inc()
+            broken_schools.append((school_id, len(errors), errors))
             log.error(
                 "audit_chain_break",
                 school_id=str(school_id),
                 error_count=len(errors),
                 errors=errors,
             )
+
+    # Owner ruling 2026-12-29 (item 5): the alert goes to the UNIVERSAL
+    # system with details, not just a log line — the operator's console
+    # (`system_alerts`) is the transport. One alert per broken school, still
+    # after a full pass (idempotent: repeated jobs only re-record a repeat
+    # break; the job's own dedup cost is trivial at this scale).
+    if broken_schools:
+        from app.system.service import SystemService
+
+        async with maker() as session:
+            service = SystemService(session)
+            for school_id, error_count, errors in broken_schools:
+                await service.record_alert(
+                    school_id=school_id,
+                    severity="critical",
+                    code="audit.chain_break",
+                    details={
+                        "error_count": error_count,
+                        "errors": errors,
+                        "job": "audit.verify_chains",
+                    },
+                )
+            await session.commit()
 
     log.info("audit_verify_pass_done", schools=len(school_ids), broken=broken)

@@ -207,16 +207,20 @@ def create_app() -> FastAPI:
     from app.academic.router import router as academic_router
     from app.access.router import router as access_router
     from app.assessment.router import router as assessment_router
+    from app.audit.router import router as audit_router
     from app.dashboard.router import router as dashboard_router
     from app.documents.router import router as documents_router
     from app.grading.router import router as grading_router
     from app.identity.router import router as identity_router
     from app.people.router import router as people_router
     from app.sync.router import router as sync_router
+    from app.system.router import router as system_router
     from app.workflow.router import router as workflow_router
 
     app.include_router(identity_router, prefix="/api/v1", tags=["identity"])
     app.include_router(access_router, prefix="/api/v1", tags=["access"])
+    app.include_router(audit_router, prefix="/api/v1")
+    app.include_router(system_router, prefix="/api/v1")
     app.include_router(people_router, prefix="/api/v1")
     app.include_router(academic_router, prefix="/api/v1")
     app.include_router(assessment_router, prefix="/api/v1")

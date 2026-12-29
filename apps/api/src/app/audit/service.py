@@ -16,8 +16,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.service import Actor
+from app.audit import schemas
 from app.platform.logging import get_logger
 from app.platform.models import AuditEvent
+from app.platform.pagination import Cursor
 
 log = get_logger("audit")
 
@@ -205,3 +207,50 @@ class AuditService:
         Thin delegate to the module-level `verify_school_chain`: the nightly
         worker job calls the seam directly (no actor needed here)."""
         return await verify_school_chain(self._s, school_id)
+
+    async def list_events(
+        self,
+        *,
+        school_id: UUID,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[schemas.AuditEventItem], int, int, str | None, str | None]:
+        """Paged review of one school's event log, newest first (spec §6.6).
+
+        Read-only over the append-only log; keyset-paginated on (at, id) like
+        every list endpoint. Returns (items, total, returned, next_cursor,
+        prev_cursor)."""
+        from sqlalchemy import select
+
+        from app.platform.pagination import page_window
+
+        stmt = select(AuditEvent).where(AuditEvent.school_id == school_id)
+        rows, total, returned, next_cursor, prev_cursor = await page_window(
+            self._s,
+            stmt,
+            sort_col=AuditEvent.at,
+            pk_col=AuditEvent.id,
+            sort_value_of=lambda e: e.at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+            descending=True,
+        )
+        items = [
+            schemas.AuditEventItem(
+                id=e.id,
+                at=e.at,
+                actor_id=e.actor_id,
+                action=e.action,
+                entity_type=e.entity_type,
+                entity_id=e.entity_id,
+                before=e.before,
+                after=e.after,
+                reason=e.reason,
+                request_id=e.request_id,
+            )
+            for e in rows
+        ]
+        return items, total, returned, next_cursor, prev_cursor

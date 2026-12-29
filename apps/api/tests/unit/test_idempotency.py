@@ -30,10 +30,17 @@ class FakeRedis:
     async def get(self, key: str) -> str | None:
         return self.data.get(key)
 
-    async def set(self, key: str, value: str, *, ex: int | None = None) -> None:
+    async def set(self, key: str, value: str, *, nx: bool = False, ex: int | None = None) -> bool:
+        if nx and key in self.data:
+            return False
         self.data[key] = value
         if ex is not None:
             self.ttls[key] = ex
+        return True
+
+    async def delete(self, key: str) -> None:
+        self.data.pop(key, None)
+        self.ttls.pop(key, None)
 
 
 @pytest.fixture
@@ -118,9 +125,8 @@ class TestIdempotentResponse:
         status, body = await idem.idempotent_response("k", {"a": 1}, handler)
         assert (status, body) == (201, {"ok": True})
         assert calls == 1
-        redis_key = idem._redis_key("k")
-        assert fake_redis.data[redis_key]
-        assert fake_redis.ttls[redis_key] == 60 * 60 * 24  # 24 h per spec §8
+        assert fake_redis.data[idem._redis_key("k") + ":done"]
+        assert fake_redis.ttls[idem._redis_key("k") + ":done"] == 60 * 60 * 24  # 24 h per spec §8
 
     async def test_replay_returns_stored_without_rerunning(self, fake_redis: FakeRedis) -> None:
         calls = 0
@@ -156,7 +162,7 @@ class TestIdempotentResponse:
         stored = json.dumps(
             {"fingerprint": idem._fingerprint({"a": 1}), "status": "201", "body": {"ok": True}}
         )
-        fake_redis.data[idem._redis_key("k")] = stored
+        fake_redis.data[idem._redis_key("k") + ":done"] = stored
 
         async def handler() -> tuple[int, dict]:
             raise AssertionError("handler must not run on replay")
@@ -170,7 +176,7 @@ class TestIdempotentResponse:
     ) -> None:
         # A stored value that fails to parse must not 500 the retry: the
         # module treats it as absent and re-runs the handler.
-        fake_redis.data[idem._redis_key("k")] = "garbage{"
+        fake_redis.data[idem._redis_key("k") + ":done"] = "garbage{"
         calls = 0
 
         async def handler() -> tuple[int, dict]:
@@ -181,3 +187,75 @@ class TestIdempotentResponse:
         status, body = await idem.idempotent_response("k", {"a": 1}, handler)
         assert (status, body) == (200, {"ok": "fresh"})
         assert calls == 1
+
+    # ---- atomicity (double-run fix) -----------------------------------------
+
+    async def test_concurrent_duplicate_polls_and_replays_never_reruns(
+        self, fake_redis: FakeRedis, monkeypatch
+    ) -> None:
+        # Simulate the loser of a claim race: it must NOT run the handler; it
+        # waits for the winner's stored response and replays it.
+        calls = 0
+        winner_done = json.dumps(
+            {"fingerprint": idem._fingerprint({"a": 1}), "status": 202, "body": {"ok": 1}}
+        )
+        monkeypatch.setattr(idem, "_POLL_ATTEMPTS", 1)
+        monkeypatch.setattr(idem, "_sleep", lambda _: None)  # instant
+        fake_redis.data[idem._redis_key("k") + ":claim"] = "1"  # another request holds it
+        fake_redis.data[idem._redis_key("k") + ":done"] = winner_done
+
+        async def handler() -> tuple[int, dict]:
+            nonlocal calls
+            calls += 1
+            return 202, {"ok": 2}
+
+        status, body = await idem.idempotent_response("k", {"a": 1}, handler)
+        assert (status, body) == (202, {"ok": 1})  # the winner's stored response
+        assert calls == 0  # loser never invoked the handler
+
+    async def test_concurrent_duplicate_times_out_with_409(
+        self, fake_redis: FakeRedis
+    ) -> None:
+        # Winner holds the claim and never settles within the poll budget.
+        fake_redis.data[idem._redis_key("k") + ":claim"] = "1"
+        monkeypatch = pytest.MonkeyPatch()
+        monkeypatch.setattr(idem, "_POLL_ATTEMPTS", 2)
+
+        async def no_sleep(seconds: float) -> None:
+            return None
+
+        monkeypatch.setattr(idem, "_sleep", no_sleep)
+        calls = 0
+
+        async def handler() -> tuple[int, dict]:
+            nonlocal calls
+            calls += 1
+            return 202, {"ok": True}
+
+        with pytest.raises(ProblemError) as ei:
+            await idem.idempotent_response("k", {"a": 1}, handler)
+        assert ei.value.code == "CONFLICT"
+        assert ei.value.status == 409
+        assert calls == 0
+
+    async def test_handler_error_releases_claim_so_retry_reruns(
+        self, fake_redis: FakeRedis
+    ) -> None:
+        # A handler that raises must not leave a permanent stale claim: the
+        # client's retry re-runs (a failed request is not a settled response).
+        attempts = 0
+
+        async def flaky() -> tuple[int, dict]:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise RuntimeError("boom")
+            return 202, {"ok": True}
+
+        with pytest.raises(RuntimeError):
+            await idem.idempotent_response("k", {"a": 1}, flaky)
+        assert idem._redis_key("k") + ":claim" not in fake_redis.data  # released
+
+        status, body = await idem.idempotent_response("k", {"a": 1}, flaky)
+        assert (status, body) == (202, {"ok": True})
+        assert attempts == 2  # the retry actually ran (not silently replayed)

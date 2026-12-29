@@ -142,6 +142,29 @@ export function DevicesPage() {
     }
   }
 
+  async function reregister(deviceId: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await unwrap(
+        api.POST("/api/v1/sync/devices/{device_id}/re-register", {
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { device_id: deviceId },
+          },
+        }),
+      );
+      setNotice(
+        "Device is pending approval again — the next sign-in puts it in the queue for a device manager to approve.",
+      );
+      devicesQ.reload();
+    } catch (err) {
+      setError(problemMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section>
       <h2>Devices</h2>
@@ -300,6 +323,19 @@ export function DevicesPage() {
                           aria-label={`Revoke ${d.label ?? d.id}`}
                         >
                           Revoke
+                        </button>
+                      )}
+                    {d.revoked_at &&
+                      d.identity &&
+                      (canManage || d.identity === thisBrowser) && (
+                        <button
+                          type="button"
+                          className="btn-mini"
+                          disabled={busy}
+                          onClick={() => void reregister(d.id)}
+                          aria-label={`Re-register ${d.label ?? d.id}`}
+                        >
+                          Re-register
                         </button>
                       )}
                     {d.identity === thisBrowser && (
