@@ -456,6 +456,99 @@ class TestRoleReshaping:
             assert r.status_code == 403, r.text
         await engine.dispose()
 
+    async def test_super_admin_role_grants_are_immutable(
+        self, migrated_url: str, monkeypatch
+    ) -> None:
+        """A roles.manage holder must not be able to strip or add grants on the
+        Super Admin role (the one role whose grant set is bootstrap constant) —
+        otherwise a delegated admin could delete `roles.manage`/`users.edit`
+        from it and lock the school out of role administration. Mirrors the
+        rename/delete guards and the assign_role_to_user escalation check."""
+        app, engine = _authed_app(monkeypatch, migrated_url)
+        school, admin, viewer, preset, sa_role = (
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            uuid4(),
+        )
+        await _seed(
+            migrated_url,
+            [
+                (
+                    "INSERT INTO schools (id, name) VALUES (:i, :n) ON CONFLICT (id) DO NOTHING",
+                    {"i": school, "n": "RolesGrantsImmutable"},
+                ),
+                (
+                    USER_SQL,
+                    {
+                        "id": admin,
+                        "s": school,
+                        "email": "g@roles.local",
+                        "u": "g_user",
+                        "pw": "x",
+                        "sa": False,
+                    },
+                ),
+                (ROLE_SQL, {"i": viewer, "s": school, "n": "Viewer", "sa": False}),
+                (GRANT_SQL, {"r": viewer, "p": "roles.view", "sc": "school"}),
+                (GRANT_SQL, {"r": viewer, "p": "students.view", "sc": "school"}),
+                (
+                    PRESET_ROLE_SQL,
+                    {
+                        "i": preset,
+                        "s": school,
+                        "n": "Manager Mk II",
+                        "sa": False,
+                        "d": "custom-ish preset",
+                    },
+                ),
+                (ROLE_SQL, {"i": sa_role, "s": school, "n": "Top Dog", "sa": True}),
+                (GRANT_SQL, {"r": preset, "p": "roles.manage", "sc": "school"}),
+                (GRANT_SQL, {"r": preset, "p": "users.edit", "sc": "school"}),
+                (USER_ROLE_SQL, {"u": admin, "r": preset, "s": school}),
+                (GRANT_SQL, {"r": sa_role, "p": "roles.manage", "sc": "school"}),
+                (GRANT_SQL, {"r": sa_role, "p": "users.edit", "sc": "school"}),
+            ],
+        )
+        token, _ = create_access_token(
+            user_id=admin, school_id=school, token_version=1, session_id=uuid4()
+        )
+        headers = {"Authorization": f"Bearer {token}"}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            # removing a grant from the super admin role → refused, grant intact
+            r = await c.delete(
+                f"/api/v1/roles/{sa_role}/permissions/roles.manage",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 422, r.text
+            # adding a grant to the super admin role → refused
+            r = await c.post(
+                f"/api/v1/roles/{sa_role}/permissions",
+                json={"permission_codes": ["results.approve"], "scope_type": "school"},
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 422, r.text
+            # a NON-super-admin role is still mutable — only the SA guard blocks
+            r = await c.delete(
+                f"/api/v1/roles/{viewer}/permissions/students.view",
+                headers={**headers, "Idempotency-Key": str(uuid4())},
+            )
+            assert r.status_code == 204, r.text
+        # the SA role's grant set was never touched
+        async with engine.begin() as conn:
+            rows = (
+                await conn.execute(
+                    text(
+                        "SELECT permission_code FROM role_permissions "
+                        "WHERE role_id = :r ORDER BY permission_code"
+                    ),
+                    {"r": sa_role},
+                )
+            ).all()
+            assert [x[0] for x in rows] == ["roles.manage", "users.edit"]
+        await engine.dispose()
+
 
 class TestPresetSeeding:
     """The U1 migration seeds the four preset roles into the school that

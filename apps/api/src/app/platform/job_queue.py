@@ -9,6 +9,7 @@ mode — it is picked up on manual re-enqueue or worker restart recovery,
 never silently dropped.
 """
 
+import os
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -38,6 +39,12 @@ async def enqueue_job(job_id: UUID, function_name: str) -> bool:
     JOB_FUNCTIONS (Arq dispatches by __name__). Returns False instead of
     raising when Redis is unreachable — the durable jobs row keeps the work.
     """
+    # Test isolation: the pytest suite shares this process's Redis URL but
+    # keeps its job rows in an ephemeral testcontainers Postgres that no
+    # worker services. Pushing them would orphan arq jobs the live worker
+    # must drop (tests/conftest.py sets this; dev/prod never do).
+    if os.environ.get("MARKBOOK_TESTING") == "1":
+        return True
     settings = get_settings()
     try:
         pool = await create_pool(redis_settings_from_url(settings.redis_url))

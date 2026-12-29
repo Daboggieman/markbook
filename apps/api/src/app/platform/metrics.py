@@ -68,6 +68,11 @@ class Metrics:
             "Sync operations settled as VERSION_CONFLICT (§11.4).",
             registry=self._registry,
         )
+        self.audit_chain_breaks = Counter(
+            "markbook_audit_chain_breaks_total",
+            "Audit hash-chain verification failures (one per school per nightly pass).",
+            registry=self._registry,
+        )
         self.jobs_queued = Gauge(
             "markbook_jobs_queued", "Jobs in status=queued.", registry=self._registry
         )
@@ -111,8 +116,14 @@ class Metrics:
         queued, running, succeeded, failed, dsum, dcount = await gatherer()
         self.jobs_queued.set(queued)
         self.jobs_running.set(running)
-        self.jobs_succeeded.inc(succeeded - self._last_succeeded)
-        self.jobs_failed.inc(failed - self._last_failed)
+        # Clamp the deltas: the jobs table is durable and can be reset (env
+        # reset, migration cleanup, restore) between scrapes, which would drop
+        # the cumulative totals. Counter.inc() raises on a negative value, so
+        # clamp to 0 — and this method's contract is that it never raises.
+        delta_succeeded = max(0, succeeded - self._last_succeeded)
+        delta_failed = max(0, failed - self._last_failed)
+        self.jobs_succeeded.inc(delta_succeeded)
+        self.jobs_failed.inc(delta_failed)
         self.job_duration_sum.set(dsum)
         self.job_duration_count.set(dcount)
         self._last_succeeded = succeeded

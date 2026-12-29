@@ -261,7 +261,11 @@ function AssessmentsPageInner() {
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
   const [subjectId, setSubjectId] = useState("");
-  const [state, setState] = useState("");
+  // Prefill from ?state=... — dashboard "things to review" links land on the
+  // right workflow filter. Read at mount, no router dependency.
+  const [state, setState] = useState(
+    () => new URLSearchParams(window.location.search).get("state") ?? "",
+  );
   const [rowError, setRowError] = useState<string | null>(null);
   const { ref, error: refError } = useReference(sessionId, classId);
   const listQ = usePagedQuery(

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { components } from "@markbook/api-client";
@@ -17,86 +17,81 @@ vi.mock("../api/client", () => ({
 
 const mockedGet = vi.mocked(api.GET);
 
-const S1 = "00000000-0000-7000-8000-0000000000s1";
-const T1 = "00000000-0000-7000-8000-0000000000t1";
-const C1 = "00000000-0000-7000-8000-0000000000c1";
-const SUBJ = "00000000-0000-7000-8000-0000000000sb";
-const A1 = "00000000-0000-7000-8000-0000000000a1";
+type Summary = components["schemas"]["DashboardSummary"];
 
-/** Set true to simulate a forbidden students fetch (no students.view). */
-let rejectStudents = false;
+const fullSummary: Summary = {
+  current_session: {
+    id: "00000000-0000-7000-8000-0000000000s1",
+    school_id: "00000000-0000-7000-8000-0000000000aa",
+    name: "2026/2027",
+    start_date: "2026-09-07",
+    end_date: null,
+    is_current: true,
+    created_at: "2026-09-01T00:00:00Z",
+    updated_at: "2026-09-01T00:00:00Z",
+    version: 1,
+  },
+  students_total: 47,
+  guardians_total: 18,
+  classes_total: 6,
+  subjects_total: 12,
+  assessments_total: 3,
+  pending_reviews: { submitted: 2, under_review: 1 },
+  things_to_review: [
+    {
+      key: "review",
+      label: "Assessments ready to start review",
+      href: "/assessments",
+      workflow_state: "submitted",
+      count: 2,
+    },
+    {
+      key: "devices",
+      label: "Devices awaiting approval",
+      href: "/devices",
+      workflow_state: null,
+      count: 1,
+    },
+  ],
+  recent_activity: [
+    {
+      at: "2026-12-27T09:30:00Z",
+      action: "workflow.publish",
+      label: "Published results",
+      actor_name: "Ada Admin",
+      entity_type: "assessment",
+    },
+  ],
+};
 
-function mockGets() {
-  mockedGet.mockImplementation((path: never, opts?: never) => {
+/** Only teach GET("dashboard/summary") — the page must make exactly one call. */
+function mockSummary(body: Summary) {
+  mockedGet.mockImplementation((path: never) => {
     const p = path as string;
-    if (rejectStudents && p === "/api/v1/students") {
-      return Promise.reject(new Error("403"));
+    if (p === "/api/v1/dashboard/summary") {
+      return Promise.resolve({
+        data: body,
+        error: undefined,
+        response: new Response(),
+      } as never);
     }
-    const q = (opts as { params?: { query?: Record<string, string> } } | undefined)
-      ?.params?.query;
-    switch (p) {
-      case "/api/v1/academic-sessions":
-        return Promise.resolve({
-          data: [
-            { id: S1, name: "2026/2027", start_date: "2026-09-07", end_date: null, is_current: true },
-          ],
-          error: undefined,
-          response: new Response(),
-        } as never);
-      case "/api/v1/terms":
-        return Promise.resolve({
-          data: q?.session_id === S1 ? [{ id: T1, name: "First Term", ordinal: 1 }] : [],
-          error: undefined,
-          response: new Response(),
-        } as never);
-      case "/api/v1/students":
-        return Promise.resolve({
-          data: { items: [], total: 47, page_size: 1, next_cursor: null, prev_cursor: null },
-          error: undefined,
-          response: new Response(),
-        } as never);
-      case "/api/v1/classes":
-        return Promise.resolve({
-          data: [{ id: C1, name: "JSS 1A", ordinal: 1 }],
-          error: undefined,
-          response: new Response(),
-        } as never);
-      case "/api/v1/subjects":
-        return Promise.resolve({
-          data: [{ id: SUBJ, name: "Mathematics", code: "MTH" }],
-          error: undefined,
-          response: new Response(),
-        } as never);
-      case "/api/v1/assessments":
-        return Promise.resolve({
-          data: {
-            items: [
-              {
-                id: A1,
-                term_id: T1,
-                class_id: C1,
-                section_id: null,
-                subject_id: SUBJ,
-                template_version_id: null,
-                workflow_state: "draft",
-                version: 1,
-              },
-            ],
-            total: 1,
-            page_size: 5,
-            next_cursor: null,
-            prev_cursor: null,
-          },
-          error: undefined,
-          response: new Response(),
-        } as never);
-      default:
-        return Promise.reject(new Error(`unexpected GET ${p}`));
-    }
+    return Promise.reject(new Error(`unexpected GET ${p}`));
   });
 }
 
-function renderPage(permissions: [string, string][]) {
+const sparseSummary: Summary = {
+  current_session: null,
+  students_total: null,
+  guardians_total: null,
+  classes_total: null,
+  subjects_total: null,
+  assessments_total: null,
+  pending_reviews: null,
+  things_to_review: [],
+  recent_activity: null,
+};
+
+function renderPage() {
   const auth: AuthState = {
     profile: {
       user_id: "00000000-0000-7000-8000-0000000000aa",
@@ -105,44 +100,74 @@ function renderPage(permissions: [string, string][]) {
       username: "admin",
       is_super_admin: false,
       roles: [],
-      effective_permissions: permissions.map(([code, scope_type]) => ({ code, scope_type }) as unknown as Profile["effective_permissions"][number]),
+      effective_permissions: [],
     } as Profile,
     booting: false,
     login: async () => {},
     logout: async () => {},
   };
-  render(
+  return render(
     <AuthContext.Provider value={auth}>
       <DashboardPage />
     </AuthContext.Provider>,
   );
 }
 
-describe("DashboardPage (owner brief F1/F2)", () => {
-  it("shows counts, current session and recent assessments — no dev placeholder", async () => {
-    mockGets();
-    renderPage([
-      ["academic.view", "school"],
-      ["academic.manage", "school"],
-      ["students.view", "school"],
-      ["assessments.view", "school"],
-    ]);
+describe("DashboardPage (owner brief F1/F2 enriched)", () => {
+  it("renders totals, pending reviews, things to review and activity from one summary call", async () => {
+    mockSummary(fullSummary);
+    renderPage();
 
-    await screen.findByText("47"); // students tile
+    // stat tiles
+    await screen.findByText("47"); // students
     expect(screen.getByText("2026/2027")).toBeTruthy(); // current session
-    expect(screen.getByText("Mathematics")).toBeTruthy(); // recent assessment subject
+    expect(screen.getByText("18")).toBeTruthy(); // guardians
+
+    // pending reviews panel
+    expect(screen.getByText("Pending reviews")).toBeTruthy();
+    expect(screen.getByText("Awaiting review start")).toBeTruthy();
+
+    // things to review links (counts + workflow-state href)
+    expect(screen.getByText("Assessments ready to start review")).toBeTruthy();
+    const reviewLink = screen.getByRole("link", {
+      name: /Assessments ready to start review/,
+    });
+    expect(reviewLink.getAttribute("href")).toBe("/assessments?state=submitted");
+    expect(screen.getByRole("link", { name: /Devices awaiting approval/ }).getAttribute("href")).toBe(
+      "/devices",
+    );
+
+    // latest activity with a human label + actor
+    expect(screen.getByText("Published results")).toBeTruthy();
+    expect(screen.getByText("Ada Admin")).toBeTruthy();
+    expect(screen.getByText(/27\/12\/2026 \d\d:\d\d/)).toBeTruthy();
+  });
+
+  it("renders only the panels the summary provides and no dev placeholder", async () => {
+    mockSummary(sparseSummary);
+    renderPage();
+
+    await screen.findByText("Dashboard");
+    expect(screen.queryByText("Recent assessments")).toBeNull();
+    expect(screen.queryByText("Pending reviews")).toBeNull();
+    expect(screen.queryByText("Things to review")).toBeNull();
+    expect(screen.queryByText("Latest activity")).toBeNull();
     // The dev placeholder must be gone (owner brief F1).
     expect(screen.queryByText(/effective permissions/)).toBeNull();
     expect(screen.queryByText(/Signed in as/)).toBeNull();
   });
 
-  it("hides a tile the actor has no permission for instead of failing", async () => {
-    rejectStudents = true;
-    mockGets();
-    renderPage([["assessments.view", "school"]]);
+  it("shows an all-caught-up line when the actor's queues are all empty", async () => {
+    mockSummary({
+      ...fullSummary,
+      things_to_review: [
+        { key: "review", label: "Assessments ready to start review", href: "/assessments", workflow_state: "submitted", count: 0 },
+      ],
+      recent_activity: null,
+    });
+    renderPage();
 
-    await screen.findByText("Recent assessments");
-    await waitFor(() => expect(screen.queryByText("47")).toBeNull());
-    expect(screen.queryByText("2026/2027")).toBeTruthy(); // other tiles still load
+    await screen.findByText("Things to review");
+    expect(screen.getByText(/nothing is waiting on you/i)).toBeTruthy();
   });
 });

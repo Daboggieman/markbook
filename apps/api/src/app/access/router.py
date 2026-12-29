@@ -122,6 +122,12 @@ async def assign_role_permissions(
     """Attach (or re-scope) permission codes on a role, one scope for all."""
     repo = AccessRepository(session)
     role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "The Super Admin role's grants cannot be changed",
+            status=422,
+        )
     await _validated_codes(repo, body.permission_codes)
     for code in body.permission_codes:
         await repo.assign_permission_to_role(role.id, code, body.scope_type)
@@ -202,6 +208,12 @@ async def remove_role_permission(
     role; the UI still shows it."""
     repo = AccessRepository(session)
     role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "The Super Admin role's grants cannot be changed",
+            status=422,
+        )
     await repo.remove_permission_from_role(role.id, permission_code)
 
 

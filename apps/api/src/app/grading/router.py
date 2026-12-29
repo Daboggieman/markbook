@@ -1,4 +1,4 @@
-"""Grading router â€” schemes, processing, results (Phase 4).
+"""Grading router — schemes, processing, results (Phase 4).
 
 HTTP layer only; logic in `grading.service`. Every route declares `require`
 (route-coverage guard); tenant-data routes use `get_actor_db` so the RLS
@@ -6,17 +6,17 @@ context is set from the JWT.
 
 Permission mapping (the seeded catalogue has no dedicated scheme/results
 read permission):
-  - scheme read            â†’ assessments.view   (scheme config rides the
+  - scheme read            → assessments.view   (scheme config rides the
                                                   assessment-config surface)
-  - scheme create/activate â†’ assessments.manage  (same lifecycle as templates)
-  - processing             â†’ results.process     (spec's exact permission)
-  - runs/results read      â†’ scores.view         (pre-publication results are
+  - scheme create/activate → assessments.manage  (same lifecycle as templates)
+  - processing             → results.process     (spec's exact permission)
+  - runs/results read      → scores.view         (pre-publication results are
                                                   computed scores; a dedicated
                                                   results.view is a Phase 8
                                                   hardening candidate)
 """
 
-# ruff: noqa: B008  â€” Depends(require(...)) in defaults is the FastAPI idiom.
+# ruff: noqa: B008  — Depends(require(...)) in defaults is the FastAPI idiom.
 
 from uuid import UUID
 
@@ -44,8 +44,8 @@ async def create_scheme(
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
     """Save a scheme definition: a new name starts at draft version 1, an
-    existing name creates the NEXT version â€” editing never rewrites an
-    existing version (spec Â§9.4)."""
+    existing name creates the NEXT version — editing never rewrites an
+    existing version (spec §9.4)."""
     service = GradingService(session)
     row = await service.create_scheme(actor.school_id, body, actor)
     await session.commit()
@@ -80,7 +80,7 @@ async def activate_scheme(
     actor: Actor = Depends(require("assessments.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
-    """Draft â†’ active; the previously active version of the same scheme name
+    """Draft → active; the previously active version of the same scheme name
     is retired. Processing cites an exact version, so retiring changes
     nothing already recorded."""
     service = GradingService(session)
@@ -100,9 +100,9 @@ async def process_results(
     actor: Actor = Depends(require("results.process")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Queue result processing (202 â€” async, spec Â§8). The body names the
+    """Queue result processing (202 — async, spec §8). The body names the
     scheme VERSION to use; the template version is the one the assessment
-    pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
+    pins. Recalculation is explicit and creates a NEW run (spec §9.4); the
     job's progress is at GET /jobs/{job_id}.
 
     Idempotent: a retry with the same key and body returns the stored 202

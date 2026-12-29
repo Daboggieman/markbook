@@ -1,10 +1,10 @@
-"""Identity router â€” HTTP layer only (Phase 1).
+"""Identity router — HTTP layer only (Phase 1).
 
 Every route declares `require(...)` or `@public` (route-coverage guard).
 Business logic lives in `identity.service`; this module never touches
 repositories directly.
 """
-# ruff: noqa: B008  â€” Depends(require(...)) in defaults is the FastAPI idiom.
+# ruff: noqa: B008  — Depends(require(...)) in defaults is the FastAPI idiom.
 
 from uuid import UUID
 
@@ -43,9 +43,9 @@ async def login(
     request: Request,
     body: schemas.LoginRequest,
 ) -> schemas.LoginResponse:
-    """Password login. Throttled per (email, IP) and per IP (spec Â§7.1)."""
+    """Password login. Throttled per (email, IP) and per IP (spec §7.1)."""
     ip = _client_ip(request)
-    # Seed School is the single tenant at launch (spec Â§5).
+    # Seed School is the single tenant at launch (spec §5).
     school_id = UUID("00000000-0000-7000-8000-000000000001")
     async with tenant_session(str(school_id)) as session:
         service = IdentityService(session)
@@ -82,7 +82,7 @@ async def logout(
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Revoke the current session (spec Â§7.1).
+    """Revoke the current session (spec §7.1).
 
     Self-service: any signed-in principal may end their OWN session — a
     permission gate here (e.g. sessions.manage) would 403 every ordinary
@@ -298,7 +298,7 @@ async def change_user_status(
 ) -> schemas.UserResponse:
     """Change a user's status (active/suspended/deactivated).
 
-    Deactivating the last active Super Admin returns 409 (spec Â§7.1 D9).
+    Deactivating the last active Super Admin returns 409 (spec §7.1 D9).
     """
     service = IdentityService(session)
     user = await service.set_user_status(user_id=user_id, new_status=body.status)

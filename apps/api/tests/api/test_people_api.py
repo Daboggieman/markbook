@@ -555,6 +555,44 @@ class TestStudentDocuments:
         )
         assert second.status_code == 422
 
+    async def test_concurrent_uploads_never_break_the_document_cap(
+        self, world, monkeypatch
+    ) -> None:
+        """Burst the per-student cap from 25 threads and assert the cap holds.
+
+        The count-then-insert guard has no DB constraint behind it, so without
+        serialization two uploads can both pass the check and exceed 20. The
+        service takes a per-student advisory lock (same pattern as the audit
+        chain head); with it the bursts serialize and exactly 20 succeed. This
+        is deterministically ≤20 with the lock; without it the test is
+        timing-dependent, so it is a guard, not a perfect oracle."""
+        import asyncio
+
+        from app.people.service import MAX_DOCUMENTS_PER_STUDENT
+
+        fake = _override_storage(monkeypatch)
+        sid = str(world.student_ids[0])
+        h = world.auth(world.admin_token)
+        payload = b"%PDF-1.4 concurrent"
+
+        async def one(i: int):
+            return await world.client.post(
+                f"/api/v1/students/{sid}/documents",
+                files={"file": (f"c{i}.pdf", payload, "application/pdf")},
+                data={"kind": "document", "description": f"burst {i}"},
+                headers=h,
+            )
+
+        # Cap + 5: 25 concurrent attempts at a 20-slot cap.
+        results = await asyncio.gather(*[one(i) for i in range(MAX_DOCUMENTS_PER_STUDENT + 5)])
+        ok = [r for r in results if r.status_code == 201]
+        assert len(ok) <= MAX_DOCUMENTS_PER_STUDENT, [
+            r.status_code for r in results
+        ]
+        assert len(fake.blobs) == len(ok), "every accepted upload stored exactly one blob"
+        rejected = [r for r in results if r.status_code != 201]
+        assert rejected, "the excess uploads were rejected"
+
     async def test_non_pdf_image_rejected(self, world, monkeypatch) -> None:
         _override_storage(monkeypatch)
         sid = str(world.student_ids[0])

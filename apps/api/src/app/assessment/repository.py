@@ -15,7 +15,7 @@ duplicating a roster service method.
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import ClassSubject, Enrolment, SubjectEnrolment, TeacherAssignment, Term
@@ -29,7 +29,6 @@ from app.assessment.models import (
 from app.grading.models import ResultProcessingRun
 from app.people.models import Student
 from app.platform.pagination import Cursor, page_window
-from app.workflow.models import ApprovalRecord, PublishedDocument
 
 
 class AssessmentRepository:
@@ -150,6 +149,10 @@ class AssessmentRepository:
     # An assessment is deleted only when NOTHING historical references it:
     # any score, any workflow approval record, any published document or any
     # result-processing run refuses the delete (spec "history is not writable").
+    # The approval/document counts are raw SQL on purpose: pulling the
+    # workflow ORM models in here would make app.grading reach app.workflow
+    # through this repository (layered-contract violation) — the same reason
+    # academic's delete guards count with text().
 
     async def count_assessment_attachments(self, school_id: UUID, assessment_id: UUID) -> int:
         score_n = await self._s.execute(
@@ -158,20 +161,14 @@ class AssessmentRepository:
             .where(Score.school_id == school_id, Score.assessment_id == assessment_id)
         )
         approval_n = await self._s.execute(
-            select(func.count())
-            .select_from(ApprovalRecord)
-            .where(
-                ApprovalRecord.school_id == school_id,
-                ApprovalRecord.assessment_id == assessment_id,
-            )
+            text("SELECT count(*) FROM approval_records "
+                 "WHERE school_id = :sid AND assessment_id = :aid"),
+            {"sid": school_id, "aid": assessment_id},
         )
         doc_n = await self._s.execute(
-            select(func.count())
-            .select_from(PublishedDocument)
-            .where(
-                PublishedDocument.school_id == school_id,
-                PublishedDocument.assessment_id == assessment_id,
-            )
+            text("SELECT count(*) FROM published_documents "
+                 "WHERE school_id = :sid AND assessment_id = :aid"),
+            {"sid": school_id, "aid": assessment_id},
         )
         run_n = await self._s.execute(
             select(func.count())

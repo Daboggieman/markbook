@@ -87,11 +87,13 @@ from app.academic import models as academic_models  # noqa: F401, E402
 from app.access import models as access_models  # noqa: F401, E402
 from app.assessment import models as assessment_models  # noqa: F401, E402
 from app.assessment.jobs import import_scores  # noqa: E402  — registered below
+from app.audit.jobs import verify_chains  # noqa: E402  — cron below
 from app.documents.jobs import report_cards, transcripts  # noqa: E402  — registered below
 from app.grading import models as grading_models  # noqa: F401, E402
 from app.grading.jobs import process_results  # noqa: E402  — registered below
 from app.identity import models as identity_models  # noqa: F401, E402
 from app.people import models as people_models  # noqa: F401, E402
+from app.platform import models as platform_models  # noqa: F401, E402  — audit events live here
 from app.sync import models as sync_models  # noqa: F401, E402
 from app.workflow import models as workflow_models  # noqa: F401, E402
 
@@ -102,14 +104,22 @@ JOB_FUNCTIONS: list[Callable[..., Any]] = [
     transcripts,
 ]
 
-# Periodic jobs are added when the first one ships (the nightly audit chain
-# verifier, Phase 1).
+# The first periodic job (spec §6.6): nightly at 02:30 local — the audit
+# hash-chain verifier. A chain break raises the metric + error log the job
+# emits. `unique=True` (default) keeps a fleet of worker replicas from
+# running the pass twice at the same minute.
+from arq.cron import cron  # noqa: E402
+
+CRON_JOBS = [
+    cron(verify_chains, hour={2}, minute={30}, name="audit.verify_chains"),
+]
 
 
 class WorkerSettings:
     """Arq worker settings. Job functions registered here run on this process."""
 
     functions = JOB_FUNCTIONS
+    cron_jobs = CRON_JOBS
     on_startup = startup
     on_shutdown = shutdown
     redis_settings: Any = None  # populated from config at import time (below)

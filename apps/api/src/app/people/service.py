@@ -208,8 +208,20 @@ class PeopleService:
         storage,
     ) -> schemas.StudentDocumentUploaded:
         """Store one student file (round-1 S3). Product cap: at most 20
-        documents per student and at most one passport image."""
+        documents per student and at most one passport image.
+
+        The cap checks and the insert race without a lock (no DB constraint
+        backs "≤20 docs per student"), so concurrent uploads can both pass the
+        count check and exceed the cap. The per-student advisory lock — the
+        same pattern as the audit chain head read — serializes uploads for
+        one student inside the same transaction, restoring the cap exactly."""
         await self.get_student(school_id, student_id)  # 404 when absent
+        from sqlalchemy import text as _text
+
+        await self._s.execute(
+            _text("SELECT pg_advisory_xact_lock(hashtext(:lock))"),
+            {"lock": f"student-docs:{school_id}:{student_id}"},
+        )
         if kind not in ("passport", "document"):
             raise ProblemError(VALIDATION_ERROR, "kind must be 'passport' or 'document'")
         if mime_type.split("/")[0] not in ("image",) and mime_type != "application/pdf":

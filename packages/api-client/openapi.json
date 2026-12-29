@@ -3653,6 +3653,28 @@
         }
       }
     },
+    "/api/v1/dashboard/summary": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Dashboard Summary",
+        "description": "The signed-in user's school dashboard, permission-gated per component.",
+        "operationId": "dashboard_summary_api_v1_dashboard_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/grading-schemes": {
       "post": {
         "tags": [
@@ -5250,6 +5272,55 @@
         ],
         "title": "AcademicSessionResponse"
       },
+      "ActivityItem": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "entity_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "action",
+          "label",
+          "actor_name",
+          "entity_type"
+        ],
+        "title": "ActivityItem",
+        "description": "One recent audit event, humanised for the dashboard feed."
+      },
       "AssessmentCreate": {
         "properties": {
           "term_id": {
@@ -5925,6 +5996,109 @@
         ],
         "title": "ComponentDef",
         "description": "One score component inside a template version definition (spec \u00a76.4)."
+      },
+      "DashboardSummary": {
+        "properties": {
+          "current_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcademicSessionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "students_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Students Total"
+          },
+          "guardians_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardians Total"
+          },
+          "classes_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes Total"
+          },
+          "subjects_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subjects Total"
+          },
+          "assessments_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assessments Total"
+          },
+          "pending_reviews": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingReviews"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "things_to_review": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueue"
+            },
+            "type": "array",
+            "title": "Things To Review",
+            "default": []
+          },
+          "recent_activity": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ActivityItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recent Activity"
+          }
+        },
+        "type": "object",
+        "title": "DashboardSummary"
       },
       "DeviceListItem": {
         "properties": {
@@ -7227,6 +7401,25 @@
         ],
         "title": "Page[UserListItem]"
       },
+      "PendingReviews": {
+        "properties": {
+          "submitted": {
+            "type": "integer",
+            "title": "Submitted"
+          },
+          "under_review": {
+            "type": "integer",
+            "title": "Under Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "submitted",
+          "under_review"
+        ],
+        "title": "PendingReviews",
+        "description": "The review pipeline: awaiting start-review and awaiting approval."
+      },
       "PermissionResponse": {
         "properties": {
           "code": {
@@ -7756,6 +7949,46 @@
         ],
         "title": "ResultsResponse",
         "description": "The current results for an assessment: the latest succeeded run and\nits rows, position-ordered."
+      },
+      "ReviewQueue": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "href": {
+            "type": "string",
+            "title": "Href"
+          },
+          "workflow_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow State"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "href",
+          "count"
+        ],
+        "title": "ReviewQueue",
+        "description": "One \"things to review\" queue the actor may act on."
       },
       "RoleCreate": {
         "properties": {

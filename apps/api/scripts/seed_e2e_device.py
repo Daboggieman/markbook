@@ -24,6 +24,7 @@ write path the API itself uses. Run it after `seed_dev_admin.py` and before
 `npm run e2e` on a non-fresh DB.
 """
 
+import argparse
 import asyncio
 import sys
 import uuid
@@ -45,6 +46,18 @@ ADMIN_EMAIL = "admin@seed.school"
 
 
 async def main() -> int:
+    parser = argparse.ArgumentParser(description="Place/reset the E2E runner's device.")
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help=(
+            "token-drift recovery: clear the device's stored identity-token hash so the "
+            "walk's next login re-mints its token (the persisted e2e/.e2e-device-token "
+            "no longer matches the DB row — common after a DB restore or a re-mint)"
+        ),
+    )
+    args = parser.parse_args()
+
     engine = get_engine()
     maker = get_sessionmaker()
     async with maker() as session:
@@ -53,14 +66,33 @@ async def main() -> int:
 
         existing = await repo.get_device_by_identity(uuid.UUID(SCHOOL_ID), E2E_DEVICE_ID)
         if existing is not None:
-            if not existing.pending_approval:
+            if args.reset:
+                # Recovery for a drifted E2E device: whatever the corner (stale
+                # token hash, revoked row, pending row), make it a fresh
+                # tokenless-active device so the walk's next login mints over
+                # HTTP. Clears the stored identity-token hash AND un-revokes —
+                # a revoked-state drift (e.g. after a DB restore mixing states)
+                # otherwise 403s every login forever.
+                existing.pending_approval = False
+                existing.revoked_at = None
+                existing.identity_token_hash = None
+                await session.commit()
+                print("e2e-runner device reset: tokenless & active (next login re-mints)")
+            elif not existing.pending_approval and existing.revoked_at is None:
                 print("e2e-runner device already active — nothing to do")
                 await engine.dispose()
                 return 0
-            # Pending (created by a rejected login): approve it — the state a
-            # Devices-screen approval leaves it in, awaiting its first
-            # tokenized login (which the walk performs over HTTP).
-            await repo.approve_device(existing.id)
+            else:
+                # Pending (created by a rejected login): approve it — the state a
+                # Devices-screen approval leaves it in, awaiting its first
+                # tokenized login (which the walk performs over HTTP).
+                await repo.approve_device(existing.id)
+                await session.commit()
+                print("e2e-runner device approved (pending → active)")
+                await engine.dispose()
+                return 0
+            await engine.dispose()
+            return 0
         else:
             # Not present at all: create it approved-and-tokenless — the same
             # state the fresh-school bootstrap ends in, so the walk's first

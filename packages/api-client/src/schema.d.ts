@@ -1138,6 +1138,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard Summary
+         * @description The signed-in user's school dashboard, permission-gated per component.
+         */
+        get: operations["dashboard_summary_api_v1_dashboard_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grading-schemes": {
         parameters: {
             query?: never;
@@ -1712,6 +1732,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ActivityItem
+         * @description One recent audit event, humanised for the dashboard feed.
+         */
+        ActivityItem: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Action */
+            action: string;
+            /** Label */
+            label: string;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Entity Type */
+            entity_type: string | null;
+        };
         /** AssessmentCreate */
         AssessmentCreate: {
             /**
@@ -2020,6 +2059,28 @@ export interface components {
              * @default true
              */
             required: boolean;
+        };
+        /** DashboardSummary */
+        DashboardSummary: {
+            current_session?: components["schemas"]["AcademicSessionResponse"] | null;
+            /** Students Total */
+            students_total?: number | null;
+            /** Guardians Total */
+            guardians_total?: number | null;
+            /** Classes Total */
+            classes_total?: number | null;
+            /** Subjects Total */
+            subjects_total?: number | null;
+            /** Assessments Total */
+            assessments_total?: number | null;
+            pending_reviews?: components["schemas"]["PendingReviews"] | null;
+            /**
+             * Things To Review
+             * @default []
+             */
+            things_to_review: components["schemas"]["ReviewQueue"][];
+            /** Recent Activity */
+            recent_activity?: components["schemas"]["ActivityItem"][] | null;
         };
         /** DeviceListItem */
         DeviceListItem: {
@@ -2510,6 +2571,16 @@ export interface components {
             /** Prev Cursor */
             prev_cursor?: string | null;
         };
+        /**
+         * PendingReviews
+         * @description The review pipeline: awaiting start-review and awaiting approval.
+         */
+        PendingReviews: {
+            /** Submitted */
+            submitted: number;
+            /** Under Review */
+            under_review: number;
+        };
         /** PermissionResponse */
         PermissionResponse: {
             /** Code */
@@ -2736,6 +2807,22 @@ export interface components {
             run: components["schemas"]["RunResponse"];
             /** Results */
             results: components["schemas"]["ProcessedResultResponse"][];
+        };
+        /**
+         * ReviewQueue
+         * @description One "things to review" queue the actor may act on.
+         */
+        ReviewQueue: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
+            /** Workflow State */
+            workflow_state?: string | null;
+            /** Count */
+            count: number;
         };
         /** RoleCreate */
         RoleCreate: {
@@ -6028,6 +6115,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_summary_api_v1_dashboard_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardSummary"];
                 };
             };
         };
