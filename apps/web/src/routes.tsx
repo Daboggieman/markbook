@@ -12,7 +12,6 @@ import { ScoreSheetPage } from "./pages/ScoreSheetPage";
 import { ShellPage } from "./pages/ShellPage";
 import { StudentDetailPage } from "./pages/StudentDetailPage";
 import { StudentsPage } from "./pages/StudentsPage";
-import { SystemPage } from "./pages/SystemPage";
 import { UsersPage } from "./pages/UsersPage";
 
 function RequireAuth() {
@@ -46,7 +45,6 @@ export function AppRoutes() {
           <Route path="roles" element={<RolesPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="devices" element={<DevicesPage />} />
-          <Route path="system" element={<SystemPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

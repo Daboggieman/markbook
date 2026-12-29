@@ -222,38 +222,6 @@ def require_any(
     return dependency
 
 
-def require_system_admin() -> Callable[[Request], Awaitable[Actor]]:
-    """Universal-system gate (Phase 8): the bearer must be `is_super_admin`.
-
-    The governing realm is tenant-free — its tables (migration 0016) carry no
-    RLS — so authorization lives at the APPLICATION layer, never the DB. The
-    flag is read from the users row rather than trusted from JWT claims, so a
-    downgrade takes effect immediately. The operator's own school owns the
-    row and is used only to satisfy the RLS on `users` while the flag is read;
-    the actor's school_id never limits what the realm may read afterwards.
-    """
-
-    async def dependency(request: Request) -> Actor:
-        from app.identity.models import User
-
-        actor = await _authenticate(request)
-        maker = get_sessionmaker()
-        async with maker() as session:
-            async with session.begin():
-                await set_tenant_context(session, str(actor.school_id))
-                user = await session.get(User, actor.user_id)
-                authorized = bool(user is not None and user.is_super_admin)
-        if not authorized:
-            raise ProblemError(
-                PERMISSION_DENIED,
-                "System administrator role required",
-                status=403,
-            )
-        return actor
-
-    return dependency
-
-
 def require_with_scope(
     permission: str,
 ) -> Callable[[Request], Awaitable[tuple[Actor, str]]]:

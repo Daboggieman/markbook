@@ -15,11 +15,13 @@ from sqlalchemy import text
 async def verify_chains(ctx: dict[str, Any]) -> None:
     """One pass over every school with audit events; a broken chain alerts.
 
-    The alert lands in the universal system: a `system_alerts` row per
-    broken school (item 5) the operator's console surfaces, plus a monotonic
-    Prometheus counter for paging. The job is read-only and idempotent, so
-    arq re-runs and manual re-enqueues are safe. A school with
-    no events verifies trivially (empty chain = ok)."""
+    A broken chain bumps a monotonic Prometheus counter (`audit_chain_breaks`)
+    for paging/scraping and logs the school with its errors. The break is
+    also shipped to the universal governing system (markbook-throne) as an
+    outbound webhook when a throne URL is configured — see the Part-B bridge
+    in this module. The job is read-only and idempotent, so arq re-runs and
+    manual re-enqueues are safe. A school with no events verifies trivially
+    (empty chain = ok)."""
     from app.audit.service import verify_school_chain
     from app.platform.db import get_sessionmaker
     from app.platform.logging import get_logger
@@ -52,27 +54,55 @@ async def verify_chains(ctx: dict[str, Any]) -> None:
                 errors=errors,
             )
 
-    # Owner ruling 2026-12-29 (item 5): the alert goes to the UNIVERSAL
-    # system with details, not just a log line — the operator's console
-    # (`system_alerts`) is the transport. One alert per broken school, still
-    # after a full pass (idempotent: repeated jobs only re-record a repeat
-    # break; the job's own dedup cost is trivial at this scale).
-    if broken_schools:
-        from app.system.service import SystemService
-
-        async with maker() as session:
-            service = SystemService(session)
-            for school_id, error_count, errors in broken_schools:
-                await service.record_alert(
-                    school_id=school_id,
-                    severity="critical",
-                    code="audit.chain_break",
-                    details={
-                        "error_count": error_count,
-                        "errors": errors,
-                        "job": "audit.verify_chains",
-                    },
-                )
-            await session.commit()
+    await _ship_to_throne(broken_schools, log)
 
     log.info("audit_verify_pass_done", schools=len(school_ids), broken=broken)
+
+
+async def _ship_to_throne(
+    broken_schools: list[tuple[Any, int, list[str]]],
+    log: Any,
+) -> None:
+    """Best-effort delivery of chain breaks to the universal system.
+
+    The universal system is a SEPARATE project (markbook-throne) after the
+    owner's extraction ruling 2026-12-29: markbook never stores throne data;
+    it only reports breaks outward. If `MARKBOOK_THRONE_URL` is unset (the
+    default for a standalone school install), nothing is attempted and the
+    job stays purely local. Failures are logged, never raised: the metric
+    and the log line are the durable record, the webhook is a convenience.
+    """
+    if not broken_schools:
+        return
+    import os
+
+    import httpx
+
+    url = os.environ.get("MARKBOOK_THRONE_URL", "").strip().rstrip("/")
+    token = os.environ.get("MARKBOOK_THRONE_TOKEN", "").strip()
+    if not url:
+        log.info(
+            "audit_chain_throne_unconfigured",
+            broken=len(broken_schools),
+        )
+        return
+    base = f"{url}/ingest/chain-break"
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        for school_id, error_count, errors in broken_schools:
+            payload = {
+                "school_id": str(school_id),
+                "code": "audit.chain_break",
+                "severity": "critical",
+                "details": {"error_count": error_count, "errors": errors},
+            }
+            try:
+                r = await client.post(base, json=payload, headers=headers)
+                r.raise_for_status()
+                log.info("audit_chain_throne_sent", school_id=str(school_id))
+            except Exception as exc:  # noqa: BLE001 - delivery is best-effort
+                log.error(
+                    "audit_chain_throne_delivery_failed",
+                    school_id=str(school_id),
+                    error=str(exc),
+                )

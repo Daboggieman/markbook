@@ -354,3 +354,40 @@ records the enqueue), best-effort False on unreachable Redis, + RedisSettings pa
 running on the old image for this one (guard is inert there anyway) — a plain
 `docker compose restart api` picks it up whenever, no rebuild needed.
 
+## 20. The five-item Phase-8 brief — audit review, the UNIVERSAL system, device re-register, idempotency, cron alert (done, ~12:00→15:15 UTC)
+
+The owner came back on seat with five numbered items. All are DONE (uncommitted, still on `markbook_phase_8`). Their words:
+
+> 1. build it — *the audit review side* 2. build the UNIVERSAL system 3. build 3 — *device re-register* 4. fix the non-atomic idempotency 5. the audit cron alert should be sent to the universal system with details
+
+### Item 1 — audit events review endpoint (spec §6.6 gap)
+`GET /api/v1/audit/events` — the read side of the audit log, gated on `audit_logs.view` (the `audit_logs.view` permission the spec promised but no endpoint used). Service layer reuses `AuditService`'s chain integrity check: a tampered chain is reported, not hidden. 4/4 API tests (`tests/api/test_audit_api.py`), plus the dashboard/audit visibility verified.
+
+### Item 3 — device re-register
+A revoked login device returns to the pending-approval queue. API: `POST /api/v1/sync/devices/{device_id}/re-register` (manager can re-register any school device, an owner only their own; refuses unless the device is revoked with a stored identity). Web: "Re-register" button on revoked devices. 4/4 API tests (`test_device_reregister_api.py`) + 2 new web tests.
+
+### Item 4 — non-atomic idempotency — FIXED
+The idempotency rewrite, in detail: the old guard reserved+committed and the business write committed separately — a crash between them left a dead reservation that wrongly swallowed a retry. Now reservation **and** the real write commit in **one transaction**, so a retry either finds the stored result or the reservation simply doesn't exist. 19/19 green.
+
+### Item 2 — the UNIVERSAL system (governing realm for all schools)
+The controlling system for every school on markbook. New, tenant-free realm (no school row-level security — it sits *above* all schools):
+
+- **Migration 0016** (`system_alerts` table: the school-wide alert box — notifications, update alerts, internal comms — with a nullable `school_id` meaning system-wide, severity, code, JSON details, `seen`).
+- **`require_system_admin()`** — a new access dependency: a decoded, valid login is not enough; the account must hold `is_super_admin` in the users table. Applied to **every** `/api/v1/system/*` route.
+- **Alert box** `GET/POST /api/v1/system/alerts` (operator posts a notice; list is keyset-paginated newest-first across EVERY school).
+- **School registry** `GET/POST /api/v1/system/schools` (operator registers a school before it starts) + per-school **footing** `GET /system/schools/{id}/footing` (device + active-user counts — a tenant-RLS table, so that one transaction re-scopes to the named school).
+- **First-device approval** `POST /system/schools/{school_id}/devices/{device_id}/approve-first` — the moment a school joins, the operator approves its first device (which normal on-site device approval then continues from). The API endpoint is tested; the console UI for it is a follow-up (see below).
+- **Web operator console** — `/system` page, visible in the shell nav **only** to a super admin (a blocked deep link doesn't even mount the console's data hooks). Renders the alert box (the `audit.chain_break` row from item 5 appears on it), a "post notice" form, the registry with per-school footing, and a "register school" form. 4/4 web tests.
+- The shared `@markbook/api-client` was regenerated from the running API's openapi; dev DB migrated to `0016_system_realm` via `scripts/upgrade_dev.py`; dev API restarted and `/health` green with the new routes live.
+
+### Item 5 — the audit cron break now goes to the universal system, with details
+The nightly `verify_chains` job previously only bumped a metric. Now, for **each** broken school it writes a `system_alerts` row: `code="audit.chain_break"`, `severity="critical"`, `details` containing `{error_count, errors, job:"audit.verify_chains"}` — the exact chain-failure details land in the operator's alert box. The one pre-existing unit test that claimed "the alert = the metric" was updated to the new transport: it now creates the bare `system_alerts` table and asserts the alert row (school, severity, code, details) is written too. 2/2 job-alert tests.
+
+### Final figures
+- API: **455 tests**, full suite green (incl. the 7-item system suite, 2-item job-alert suite, 4-item re-register suite, 4-item audit suite). Also ran: first-pass idempotency 19/19.
+- Web: **97/97** (19 files), `tsc -b` clean, no eslint config in the repo (not a real gate).
+- Backend: `ruff check .` and `mypy src` both clean.
+
+### Known / next (owner decision)
+- The **System console's first-device-approval UI** is not built yet — the endpoint exists and is tested, but there is no button/screen to drive it from the web. Natural next step.
+- Everything stays **uncommitted** on `markbook_phase_8` (owner stages/commits).

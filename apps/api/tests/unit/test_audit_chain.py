@@ -213,11 +213,9 @@ async def test_verify_school_chain_ok_intact_then_flags_tamper() -> None:
 
 
 async def test_verify_chains_job_alerts_on_a_broken_chain(monkeypatch) -> None:
-    """The cron job: iterates schools, verifies each, and alerts exactly once
-    per broken chain (valid chains don't count). Since owner ruling 2026-12-29
-    (item 5) the alert lands in the universal system: a `system_alerts` row
-    (code `audit.chain_break`) naming the broken school with its errors, PLUS
-    the monotonic metric bump for paging."""
+    """The cron job: iterates schools, verifies each, and bumps the alert
+    metric exactly once per broken chain (valid chains don't count). With no
+    throne URL configured the break stays local (metric + log line)."""
     from uuid import uuid4
 
     from sqlalchemy import text
@@ -236,14 +234,6 @@ async def test_verify_chains_job_alerts_on_a_broken_chain(monkeypatch) -> None:
         maker = async_sessionmaker(engine, expire_on_commit=False)
         async with engine.begin() as conn:
             await conn.execute(text(_TEST_TABLE))
-            # the universal system's alert box (migration 0016 DDL shape)
-            await conn.execute(
-                text(
-                    "CREATE TABLE system_alerts (id uuid primary key, school_id uuid, "
-                    "at timestamptz, severity varchar(20), code varchar(64), "
-                    "details jsonb, seen boolean)"
-                )
-            )
 
         valid_school, broken_school = uuid4(), uuid4()
 
@@ -279,19 +269,4 @@ async def test_verify_chains_job_alerts_on_a_broken_chain(monkeypatch) -> None:
         after = metrics.audit_chain_breaks._value.get()
 
         assert after == before + 1, "exactly one broken chain → one alert"
-        async with maker() as s:
-            rows = (
-                await s.execute(
-                    text(
-                        "SELECT school_id, severity, code, details FROM system_alerts"
-                    )
-                )
-            ).all()
-        assert len(rows) == 1, "valid chains must record no system alert"
-        sid, severity, code, details = rows[0]
-        assert sid == broken_school
-        assert severity == "critical"
-        assert code == "audit.chain_break"
-        assert details["error_count"] == 1
-        assert "tamper detected" in details["errors"][0]
         await engine.dispose()

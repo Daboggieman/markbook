@@ -6,6 +6,14 @@
 > `markbook_phase_2`; Phase 1 on `markbook_phase_1`; Phase 0 on `markbook_phase_0` (PR #1).
 > In progress: Phase 8 — hardening and pilot (security + drill + load rig done; staging soak, staging load re-run, and the pilot sign-off remain). **2026-12-16/17 full reverify: 268 API + 51 web + 4/4 E2E + all gates green; 4 latent defects found and fixed (see the acceptance doc).**
 
+> **2026-12-29 — hosting model flip (READ FIRST):** the complete, settled decision for the
+> path forward — markbook becomes local-first on per-school boxes, VERSAL is the standalone
+> governing/orchestrator project the owner runs, backups are incremental, encryption is
+> non-negotiable — lives in **[`17-versal-decision-record.md`](17-versal-decision-record.md)**,
+> with the reasoning in [`16-local-first-deployment-solutions.md`](16-local-first-deployment-solutions.md).
+> The embedded universal system was already extracted from markbook's code (cleanup: client
+> re-gen + full-gate re-run pending).
+
 ## Phase board
 
 | Phase | Status | Verified | Notes |
