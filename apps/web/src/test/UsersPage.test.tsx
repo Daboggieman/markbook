@@ -13,6 +13,9 @@ type Profile = components["schemas"]["UserProfileResponse"];
 
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() },
+  tokens: { access: null, refresh: null, clear: vi.fn() },
+  API_BASE_URL: "http://test",
+  newIdempotencyKey: () => "test-key",
 }));
 
 const mockedGet = vi.mocked(api.GET);
@@ -61,7 +64,11 @@ function renderUsersPage(perms: [string, string][]) {
 
 /** The list GET resolves with these rows; each test re-points it. */
 function getUsersReturns(rows: UserListItem[]) {
-  mockedGet.mockResolvedValue({ data: rows, error: undefined, response: new Response() });
+  mockedGet.mockResolvedValue({
+    data: { items: rows, total: rows.length, page_size: 50, next_cursor: null, prev_cursor: null },
+    error: undefined,
+    response: new Response(),
+  });
 }
 
 beforeEach(() => {
@@ -146,10 +153,13 @@ describe("UsersPage", () => {
 
     await waitFor(() =>
       expect(mockedPost).toHaveBeenCalledWith("/api/v1/auth/users", {
+        params: { header: { "Idempotency-Key": "test-key" } },
         body: {
           email: "new@x.local",
           username: "newbie",
           password: "s3cret!",
+          full_name: null,
+          staff_no: null,
           role_ids: [],
           is_super_admin: false,
         },

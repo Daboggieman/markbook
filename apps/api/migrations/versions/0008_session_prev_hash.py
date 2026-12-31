@@ -28,12 +28,9 @@ down_revision: str | None = "0007_sync_operations"
 
 
 def upgrade() -> None:
+    op.execute("ALTER TABLE sessions ADD COLUMN previous_refresh_token_hash BYTEA")
     op.execute(
-        "ALTER TABLE sessions ADD COLUMN previous_refresh_token_hash BYTEA"
-    )
-    op.execute(
-        "CREATE INDEX ix_sessions_prev_refresh_hash "
-        "ON sessions (previous_refresh_token_hash)"
+        "CREATE INDEX ix_sessions_prev_refresh_hash ON sessions (previous_refresh_token_hash)"
     )
 
 

@@ -33,6 +33,11 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(CITEXT, nullable=False)
     username: Mapped[str] = mapped_column(String(50), nullable=False)
+    # Staff identity (docs/handover_docs/11-ux-search-pagination.md): searchable
+    # display name + school-unique staff/registration number. Both optional —
+    # existing accounts predate them.
+    full_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    staff_no: Mapped[str | None] = mapped_column(String(50), nullable=True)
     password_hash: Mapped[str] = mapped_column(String(200), nullable=False)
     is_super_admin: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Mirrors the userstatus enum type created by migration 0002 — declaring it
@@ -115,5 +120,17 @@ class Device(Base):
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     device_key: Mapped[bytes | None] = mapped_column(BYTEA, nullable=True)
+    # Login-gate identity (round-1 D1): the client's stable browser UUID.
+    # Sync devices keep this NULL; login-gated devices carry it (unique
+    # per school). A device can be registered as either, never both.
+    identity: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pending_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Server-issued device token (round-1 D1 follow-up): sha256 of the token a
+    # registered browser must present at login. The RAW token is returned once
+    # (at mint) and never stored — only this hash. NULL while the device is
+    # approved but has not yet completed a tokenized login.
+    identity_token_hash: Mapped[bytes | None] = mapped_column(BYTEA, nullable=True)
 
     user: Mapped["User"] = relationship("User", back_populates="devices", lazy="noload")

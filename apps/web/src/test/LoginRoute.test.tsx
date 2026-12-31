@@ -50,7 +50,10 @@ describe("login route guard", () => {
     renderLoginWith(authWith(profile));
     expect(screen.queryByRole("heading", { name: "Markbook" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
-    expect(screen.getByText("Signed in as", { exact: false })).toBeTruthy();
+    // F1 removed the old dev-placeholder line; the redirect must land on the
+    // real dashboard page (its data fetches hang in this env, so assert the
+    // heading + that the placeholder is gone rather than dashboard content).
+    expect(screen.queryByText(/0 effective permissions/)).toBeNull();
   });
 
   it("shows the login form when signed out", () => {

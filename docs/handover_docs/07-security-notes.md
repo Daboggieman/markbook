@@ -59,7 +59,12 @@ if the allowlist names it. Adding a field to the allowlist is a reviewed change.
 
 ## Sync device security
 
-- Device keys are per-device, not per-user.
+- Sync requests authenticate two ways at once: the JWT (access token) plus the `x-device-id`
+  header; the server confirms that device is active and belongs to that user. A revoked or
+  foreign device answers `DEVICE_REVOKED` — the client wipes its local data on that response.
+- A random `device_key` is returned (once) when a sync device is registered. Today it is
+  **informational only** — the wire path above does not yet verify it; it is retained as the
+  seed for future offline re-authentication.
 - Bootstrap data is scoped to the user's `teacher_assignments` — a revoked scope removes the
   cached rows on the next pull.
 - On logout, revocation (`DEVICE_REVOKED`), or repeated auth failure, the local database is

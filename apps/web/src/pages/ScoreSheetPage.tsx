@@ -21,12 +21,13 @@
  * re-validates authoritatively (rules-package rule: UI never gates).
  */
 import type { components } from "@markbook/api-client";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 
 import { api } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
+import { ExcelSheet } from "../components/ExcelSheet";
 import { ErrorBanner, Loading, Panel } from "../components/ui";
 import { WorkflowBar } from "../components/WorkflowBar";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
@@ -34,9 +35,7 @@ import { useSync } from "../sync/SyncContext";
 import type { ScoreStatus as EditStatus } from "../sync/types";
 
 type Sheet = components["schemas"]["ScoreSheetResponse"];
-type Row = components["schemas"]["SheetRow"];
 type Cell = components["schemas"]["ScoreCell"];
-type Component = components["schemas"]["ComponentDef-Output"];
 type ScoreStatus = components["schemas"]["ScoreRowInput"]["status"];
 
 const EDITABLE_STATES = new Set(["draft", "returned"]);
@@ -147,7 +146,6 @@ export function ScoreSheetPage() {
   const [queued, setQueued] = useState(0); // offline: ops awaiting syncNow
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const cellRefs = useRef(new Map<string, HTMLInputElement>());
 
   // The edit buffer re-seeds on EVERY sheet load — a new `sheet` object
   // arrives after each save's reload, and the fresh versions (bumped by the
@@ -190,7 +188,7 @@ export function ScoreSheetPage() {
 
   const overMax = useMemo(() => {
     if (!sheet) return false;
-    const maxes = new Map(sheet.components.map((c: Component) => [c.key, Number(c.max_score)]));
+    const maxes = new Map(sheet.components.map((c) => [c.key, Number(c.max_score)]));
     return Object.entries(edits).some(([key, edit]) => {
       const [, component] = key.split("|");
       const p = parsed(edit);
@@ -198,18 +196,20 @@ export function ScoreSheetPage() {
     });
   }, [edits, sheet]);
 
-  function focusCell(r: number, c: number) {
-    cellRefs.current.get(`${r}:${c}`)?.focus();
-  }
+  // The widget reports cell text edits by `${subjectEnrolmentId}|${componentKey}`.
+  const committedCellOf = (key: string): Cell | undefined => {
+    const idx = key.indexOf("|");
+    if (idx < 0 || !sheet) return undefined;
+    const seId = key.slice(0, idx);
+    const component = key.slice(idx + 1);
+    return sheet.rows.find((r) => r.subject_enrolment_id === seId)?.scores[component];
+  };
 
-  function onKeyDown(r: number, c: number, e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown" || e.key === "Enter") {
-      e.preventDefault();
-      focusCell(r + 1, c);
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      focusCell(r - 1, c);
-    }
+  function onCellEdit(key: string, text: string) {
+    setEdits((prev) => ({
+      ...prev,
+      [key]: { ...(prev[key] ?? fromCell(committedCellOf(key))), raw: text },
+    }));
   }
 
   async function save() {
@@ -269,8 +269,9 @@ export function ScoreSheetPage() {
         <span className={`state-badge state-${sheet.workflow_state}`}>{sheet.workflow_state}</span>
       </h2>
       <p className="hint">
-        Type scores; m = missing, a = absent, e = exempt. Enter/↓ next student, ↑ back, Tab next
-        column.
+        Excel-style grid — click a cell and type to replace it; digits are scores, m / a / e are
+        missing / absent / exempt. Drag the fill handle down to copy a column; Ctrl+C / Ctrl+V
+        copy and paste to/from Excel. Changes are saved as one batch.
       </p>
       {conflict && (
         <div role="alertdialog" aria-label="Sheet changed" className="conflict-dialog">
@@ -286,65 +287,17 @@ export function ScoreSheetPage() {
           </button>
         </div>
       )}
+      {sheet.components.length === 0 ? (
+        <Panel title="No template attached">
+          <p className="hint">
+            This assessment was created without a scoring template, so there is
+            nothing to enter scores against yet. Attach an active template to
+            build the score grid.
+          </p>
+        </Panel>
+      ) : (
       <Panel title={`${sheet.rows.length} students`}>
-        <table className="data-table score-grid">
-          <thead>
-            <tr>
-              <th>Student</th>
-              {sheet.components.map((c: Component) => (
-                <th key={c.key}>
-                  {c.label} <span className="max">/{Number(c.max_score)}</span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {sheet.rows.map((row: Row, r: number) => (
-              <tr key={row.subject_enrolment_id}>
-                <td>{row.student_name}</td>
-                {sheet.components.map((c: Component, ci: number) => {
-                  const key = cellKey(row.subject_enrolment_id, c.key);
-                  const edit = edits[key] ?? fromCell(row.scores[c.key]);
-                  const status = parsed(edit)?.status ?? edit.status;
-                  const p = parsed(edit);
-                  const over =
-                    p !== null &&
-                    p.value !== null &&
-                    p.value > Number(sheet.components[ci]?.max_score ?? Infinity);
-                  return (
-                    <td key={c.key}>
-                      <input
-                        ref={(el) => {
-                          if (el) cellRefs.current.set(`${r}:${ci}`, el);
-                          else cellRefs.current.delete(`${r}:${ci}`);
-                        }}
-                        data-r={r}
-                        data-c={ci}
-                        className={[
-                          "cell",
-                          `cell-${status}`,
-                          over ? "cell-over" : "",
-                          edit.raw !== "" && edit.raw !== (row.scores[c.key]?.value ?? "") ? "cell-dirty" : "",
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        value={edit.raw}
-                        disabled={!editable}
-                        inputMode="decimal"
-                        aria-label={`${row.student_name} ${c.label}`}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          setEdits((prev) => ({ ...prev, [key]: { ...edit, raw } }));
-                        }}
-                        onKeyDown={(e) => onKeyDown(r, ci, e)}
-                      />
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ExcelSheet cells={sheet} editable={editable} onCellEdit={onCellEdit} />
         {editable && (
           <div className="inline-form">
             <button type="button" onClick={save} disabled={saving || overMax || changedRows.length === 0}>
@@ -367,6 +320,7 @@ export function ScoreSheetPage() {
           <p className="hint">Scores are frozen in the {sheet.workflow_state} state.</p>
         )}
       </Panel>
+      )}
       <WorkflowBar sheet={sheet} onChanged={sheetQ.reload} disabled={offline} />
     </section>
   );

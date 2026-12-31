@@ -55,13 +55,17 @@ async def client(monkeypatch):
 
 class TestBearerEnvelope:
     async def test_missing_bearer_token(self, client: AsyncClient) -> None:
-        r = await client.post(LOCK_URL.format(uuid4()), json={})
+        r = await client.post(
+            LOCK_URL.format(uuid4()), json={}, headers={"Idempotency-Key": str(uuid4())}
+        )
         assert r.status_code == 401, r.text
         assert "Missing bearer token" in r.json()["detail"]
 
     async def test_malformed_bearer_token(self, client: AsyncClient) -> None:
         r = await client.post(
-            LOCK_URL.format(uuid4()), json={}, headers={"Authorization": "Bearer not.a.jwt"}
+            LOCK_URL.format(uuid4()),
+            json={},
+            headers={"Authorization": "Bearer not.a.jwt", "Idempotency-Key": str(uuid4())},
         )
         assert r.status_code == 401, r.text
         assert "Invalid or expired" in r.json()["detail"]
@@ -133,7 +137,9 @@ class TestBearerEnvelope:
         app = create_app()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             r = await client.post(
-                LOCK_URL.format(uuid4()), json={}, headers={"Authorization": f"Bearer {token}"}
+                LOCK_URL.format(uuid4()),
+                json={},
+                headers={"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())},
             )
         await engine.dispose()
         assert r.status_code == 401, r.text
@@ -302,10 +308,13 @@ class TestSchemas:
             school_id=uuid4(),
             name="Admin",
             is_super_admin=False,
+            is_preset=False,
             description=None,
             created_at=datetime.now(UTC),
         )
-        assert RoleResponse.model_validate(ns).name == "Admin"
+        role = RoleResponse.model_validate(ns)
+        assert role.name == "Admin"
+        assert role.is_preset is False
 
     def test_user_profile_nests_permissions(self) -> None:
         ns = SimpleNamespace(
@@ -324,6 +333,7 @@ class TestSchemas:
                         school_id=ns.school_id,
                         name="Teacher",
                         is_super_admin=False,
+                        is_preset=False,
                         description=None,
                         created_at=datetime.now(UTC),
                     ).model_dump(),

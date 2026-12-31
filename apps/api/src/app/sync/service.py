@@ -20,7 +20,7 @@ failure rolls back that op alone; the batch continues.
 
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,13 +124,19 @@ class SyncService:
         state check, validate against the pinned template, version check,
         apply — one op is one batch of one, so the assessment service's
         all-or-nothing batch IS the per-op unit, wrapped in a savepoint."""
+        # The op's value arrives as a string and stays exact through coercion
+        # (spec rule 6) — but a malformed string must settle THIS op as
+        # `rejected`, never escape as a 500 that kills the whole batch
+        # (§11.3 per-op contract).
+        try:
+            value = Decimal(op.value) if op.value not in (None, "") else None
+        except (InvalidOperation, ValueError):
+            return "rejected", {"detail": "value is not a decimal", "http_status": 422}
         row = ScoreRowInput(
             subject_enrolment_id=op.subject_enrolment_id,
             component_key=op.component_key,
             status=op.status,  # type: ignore[arg-type]
-            # Decimal, never float (spec rule 6): the op's value arrives as a
-            # string and stays exact through coercion.
-            value=Decimal(op.value) if op.value not in (None, "") else None,
+            value=value,
         )
         try:
             async with self._s.begin_nested():

@@ -1,0 +1,88 @@
+{
+ "unit": "fmt_date_time",
+ "sig": "fmtDateTime(value: json) -> text",
+ "encoding": "sir-canonical-v1",
+ "frozen": [
+  {
+   "name": "v0",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-01-05",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "05/01/2026 00:00",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v1",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-12-21T14:30:00Z",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "21/12/2026 14:30",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v2",
+   "fn": 1,
+   "args": [
+    {
+     "t": "none"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "",
+    "cu": "utf8"
+   }
+  },
+  {
+   "name": "v3",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "",
+    "cu": "utf8"
+   }
+  }
+ ],
+ "heldout": [
+  {
+   "name": "v4",
+   "fn": 1,
+   "args": [
+    {
+     "t": "text",
+     "v": "2026-01-05T09:30:00+02:00",
+     "cu": "utf8"
+    }
+   ],
+   "expected": {
+    "t": "text",
+    "v": "05/01/2026 07:30",
+    "cu": "utf8"
+   }
+  }
+ ],
+ "canonicalSha256": "59ad597107bf70bd674b72a0f24ac649df08e9fb93867275c15103b7d4582d21"
+}

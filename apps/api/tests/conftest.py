@@ -22,6 +22,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 os.environ.setdefault("MARKBOOK_USER_RATE_LIMIT_PER_WINDOW", "0")
 os.environ.setdefault("MARKBOOK_SENSITIVE_RATE_LIMIT_PER_WINDOW", "0")
+# Test isolation from the live queue: under pytest, job enqueue becomes a
+# no-op (app.platform.job_queue.enqueue_job). The jobs table rows live in an
+# ephemeral testcontainers Postgres that no worker services, so pushing them
+# to the shared Redis would orphan arq jobs the live dev/prod worker must
+# drop (recurring `process_job_missing` noise in worker logs).
+os.environ.setdefault("MARKBOOK_TESTING", "1")
 
 SEED_SCHOOL_A = UUID("00000000-0000-7000-8000-00000000000a")
 SEED_SCHOOL_B = UUID("00000000-0000-7000-8000-00000000000b")

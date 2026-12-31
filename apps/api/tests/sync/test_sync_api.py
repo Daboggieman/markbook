@@ -77,7 +77,7 @@ class World:
     device_key: str | None = None
 
     def auth(self, token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
+        return {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid4())}
 
     def token(self, who: str) -> str:
         return self.users[who][1]
@@ -381,7 +381,7 @@ class TestDeviceLifecycle:
         # the device list shows both, no key material
         r = await w.client.get("/api/v1/sync/devices", headers=w.auth(w.token("teacher")))
         assert r.status_code == 200
-        devices = r.json()
+        devices = r.json()["items"]
         assert len(devices) == 2
         assert all("device_key" not in d for d in devices)
 
@@ -536,6 +536,17 @@ class TestPush:
         body = await _push(w, [good, stale])
         r1, r2 = body["results"]
         assert r1["status"] == "applied" and r2["status"] == "conflict"
+
+    async def test_non_numeric_value_settles_rejected_not_500(self, world) -> None:
+        """A client-sent malformed value must settle the ONE op as `rejected`
+        (§11.3 per-op contract) — never blow up the whole batch as a 500."""
+        w = world
+        bad = _op(w, value="not-a-number")
+        good = _op(w, value="7.00")
+        body = await _push(w, [bad, good])
+        by_key = {r["idempotency_key"]: r for r in body["results"]}
+        assert by_key[bad["idempotency_key"]]["status"] == "rejected"
+        assert by_key[good["idempotency_key"]]["status"] == "applied"
 
 
 # ---- bootstrap and pull (§11.1, §11.5, §14) --------------------------------------

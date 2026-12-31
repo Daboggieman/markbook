@@ -1,0 +1,10 @@
+UNIT fmt_date
+KIND FUNCTIONAL
+FIDELITY package
+ANCHOR apps/web/src/lib/date.ts export fmtDate at git 7c25760, as it behaved when locked
+ORACLE-CLASS deterministic
+SIG fmtDate(value: json) -> text
+DESCRIPTION dd/mm/yyyy display format for markbook dates
+ORACLE value -> oracles/fmt_date.json CANONICAL-SHA256 feb28d53931d27c0f88b41d811770a8681e29da7a8e9c407e8eb27a4b21484cb
+NOTE a lock: the answers were recorded by running the code as it stood, bugs included. No rule has been written and no independent rebuild has been made.
+PROVENANCE locked by rdv lock from apps/web/src/lib/date.ts

@@ -68,7 +68,7 @@ encryption at rest, ADR 006 — close or re-affirm before the pilot).
 | Threat | Mitigation | Evidence | Verdict |
 | --- | --- | --- | --- |
 | Resent sync batch | `idempotency_key` UNIQUE; the ledger replays the STORED result (never re-applies) | `sync_operations`, `tests/sync` | ✅ |
-| Replayed create/transition POST | `Idempotency-Key` accepted, 24-h Redis dedupe + durable record for sync ops | `platform/idempotency.py` | ✅ |
+| Replayed create/transition POST | `Idempotency-Key` REQUIRED on every create/transition POST (authorized caller omitting it → 422); 24-h Redis dedupe on the four 202 long-ops + durable record for sync ops | `platform/idempotency.py`, tests/unit/test_idempotency.py, tests/api/test_idempotency_api.py | ✅ |
 
 ## §13.1 Controls checklist — status
 

@@ -53,8 +53,10 @@ dependency or an explicit `@public` marker. List queries apply the same scope as
 - **Pagination:** `?limit=50&cursor=...`, max limit 200. Response `{items, next_cursor}`.
 - **Optimistic concurrency:** mutable resources return `ETag`/`version`; updates require
   `If-Match` or `version` in the body; mismatch returns `409 VERSION_CONFLICT`.
-- **Idempotency:** all POSTs that create or transition accept `Idempotency-Key`. Stored 24 h in
-  Redis plus durable record for sync operations.
+- **Idempotency:** every POST that creates or transitions REQUIRES `Idempotency-Key`
+  (the four 202 long-ops additionally dedupe via the stored response). Stored 24 h in
+  Redis plus durable record for sync operations. Auth endpoints, `students/check-duplicates`
+  and `sync/push` are exempt.
 - Every request gets an `X-Request-Id`, echoed in logs and audit events.
 - Long operations return `202 Accepted` with `{job_id, status_url}`.
 

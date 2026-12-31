@@ -106,6 +106,116 @@ class AcademicService:
     async def list_levels(self, school_id: UUID) -> list[EducationalLevel]:
         return await self._repo.list_levels(school_id)
 
+    async def get_level(self, school_id: UUID, level_id: UUID) -> EducationalLevel:
+        return await self._one_or_404(
+            EducationalLevel, school_id=school_id, id_=level_id, label="Educational level"
+        )
+
+    async def create_level(
+        self, school_id: UUID, data: schemas.EducationalLevelCreate
+    ) -> EducationalLevel:
+        level = EducationalLevel(school_id=school_id, name=data.name.strip(), ordinal=data.ordinal)
+        try:
+            return await self._repo.create_level(level)
+        except IntegrityError as exc:
+            raise ProblemError(CONFLICT, "A level with that name already exists") from exc
+
+    async def update_level(
+        self, school_id: UUID, level_id: UUID, data: schemas.EducationalLevelUpdate
+    ) -> EducationalLevel:
+        level = await self.get_level(school_id, level_id)
+        try:
+            return await self._repo.update_level(
+                level, name=data.name.strip(), ordinal=data.ordinal
+            )
+        except IntegrityError as exc:
+            raise ProblemError(CONFLICT, "A level with that name already exists") from exc
+
+    async def delete_level(self, school_id: UUID, level_id: UUID) -> None:
+        level = await self.get_level(school_id, level_id)
+        if await self._repo.count_classes_for_level(school_id, level_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Level in use — delete or move its classes first",
+                status=409,
+            )
+        await self._repo.delete_level(level)
+
+    # ---- G2 guarded deletes ---------------------------------------------------
+    # Same discipline as delete_level: refuse (409) while history still
+    # references the row, so a delete can never silently destroy results /
+    # enrolments (spec's "history is not writable" invariant).
+
+    async def delete_session(self, school_id: UUID, session_id: UUID) -> None:
+        row = await self.get_session(school_id, session_id)
+        if await self._repo.count_terms_for_session(school_id, session_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Session in use — delete its terms first",
+                status=409,
+            )
+        if await self._repo.count_enrolments_for_session(school_id, session_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Session in use — it holds enrolments",
+                status=409,
+            )
+        await self._repo.delete_session(row)
+
+    async def delete_class(self, school_id: UUID, class_id: UUID) -> None:
+        klass = await self.get_class(school_id, class_id)
+        if await self._repo.count_enrolments_for_class(school_id, class_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Class in use — it holds enrolments",
+                status=409,
+            )
+        await self._repo.delete_class(klass)
+
+    async def delete_section(self, school_id: UUID, section_id: UUID) -> None:
+        section = await self._one_or_404(
+            Section, school_id=school_id, id_=section_id, label="Section"
+        )
+        if await self._repo.count_enrolments_for_section(school_id, section_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Section in use — it holds enrolments",
+                status=409,
+            )
+        if await self._repo.count_class_subjects_for_section(school_id, section_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Section in use — it offers subjects. Remove them first",
+                status=409,
+            )
+        await self._repo.delete_section(section)
+
+    async def delete_subject(self, school_id: UUID, subject_id: UUID) -> None:
+        subject = await self._one_or_404(
+            Subject, school_id=school_id, id_=subject_id, label="Subject"
+        )
+        if await self._repo.count_subject_enrolments_for_subject(school_id, subject_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Subject in use — students are enrolled in it",
+                status=409,
+            )
+        await self._repo.delete_subject(subject)
+
+    async def delete_class_subject(self, school_id: UUID, class_subject_id: UUID) -> None:
+        row = await self._one_or_404(
+            ClassSubject, school_id=school_id, id_=class_subject_id, label="Class subject"
+        )
+        if await self._repo.count_subject_enrolments_for_class_subject(
+            school_id, class_subject_id
+        ) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Class subject in use — students are enrolled in it",
+                status=409,
+            )
+        await self._repo.delete_class_subject(row)
+
     async def create_class(self, school_id: UUID, data: schemas.ClassCreate) -> Class:
         await self._one_or_404(
             EducationalLevel, school_id=school_id, id_=data.level_id, label="Educational level"
@@ -155,16 +265,40 @@ class AcademicService:
     ) -> ClassSubject:
         await self.get_class(school_id, data.class_id)
         await self._one_or_404(Subject, school_id=school_id, id_=data.subject_id, label="Subject")
+        if data.section_id is not None:
+            section = await self._s.scalar(
+                select(Section).where(
+                    Section.school_id == school_id,
+                    Section.id == data.section_id,
+                    Section.class_id == data.class_id,
+                )
+            )
+            if section is None:
+                raise ProblemError(NOT_FOUND, "Section not found in that class", status=404)
+        # Overlap rule (owner decision 2026-12-22): a subject is offered to a
+        # class exactly once. A whole-class row covers every section, so a
+        # section row for that subject is redundant, and offering a subject
+        # whole-class when a section already owns it is equally redundant.
+        existing = await self._repo.get_class_subject(data.class_id, data.subject_id)
+        if existing is not None and (data.section_id is None or existing.section_id is None):
+            raise ProblemError(
+                CONFLICT,
+                "That subject is already offered by the class",
+            )
         class_subject = ClassSubject(
             school_id=school_id,
             class_id=data.class_id,
             subject_id=data.subject_id,
+            section_id=data.section_id,
             is_optional=data.is_optional,
         )
         try:
             return await self._repo.create_class_subject(class_subject)
         except IntegrityError as exc:
-            raise ProblemError(CONFLICT, "That subject is already offered by the class") from exc
+            raise ProblemError(
+                CONFLICT,
+                "That subject is already offered by the class",
+            ) from exc
 
     # ---- enrolments ---------------------------------------------------------------
 
@@ -219,7 +353,10 @@ class AcademicService:
             started_on=datetime.now(UTC).date(),
         )
         await self._repo.create_enrolment(enrolment)
-        class_subjects = await self._repo.list_class_subjects(class_id)
+        # Section scope (owner decision 2026-12-22): a student takes whole-class
+        # subjects plus the ones offered to their section; no section → only
+        # whole-class. Frozen here as subject_enrolments.
+        class_subjects = await self._repo.list_class_subjects_for_section(class_id, section_id)
         await self._repo.create_subject_enrolments(
             [
                 SubjectEnrolment(

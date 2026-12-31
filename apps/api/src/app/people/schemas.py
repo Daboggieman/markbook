@@ -108,3 +108,30 @@ class GuardianLinkRequest(BaseModel):
     guardian_id: UUID
     relationship: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     is_primary: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Student documents (round-1 S3)
+# ---------------------------------------------------------------------------
+
+
+class StudentDocumentUploaded(BaseModel):
+    """Response to an upload — the durable metadata (id + checksum)."""
+
+    document_id: UUID
+    checksum: str
+    size_bytes: int
+
+
+class StudentDocumentItem(BaseModel):
+    """One stored student document with a time-limited download_url."""
+
+    id: UUID
+    kind: str
+    file_name: str
+    description: str | None
+    mime_type: str
+    size_bytes: int
+    checksum: str
+    created_at: datetime
+    download_url: str

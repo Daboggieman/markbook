@@ -138,3 +138,135 @@ async def test_concurrent_writes_do_not_fork_the_chain() -> None:
             ok, errors = await svc.verify_chain(school)
         assert ok, errors
         await engine.dispose()
+
+
+_TEST_TABLE = (
+    "CREATE TABLE audit_events (id uuid primary key, school_id uuid, "
+    "at timestamptz, actor_id uuid, actor_ip inet, action text, "
+    "entity_type text, entity_id uuid, before jsonb, after jsonb, "
+    "reason text, request_id text, prev_hash bytea, hash bytea)"
+)
+
+
+async def test_verify_school_chain_ok_intact_then_flags_tamper() -> None:
+    """The nightly verifier's core seam: an intact chain verifies, an in-place
+    payload edit (stored hash untouched) is flagged as tamper, and a school
+    with no events verifies trivially."""
+    from uuid import uuid4
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.access.service import Actor
+    from app.audit.service import AuditService, verify_school_chain
+
+    pytest.importorskip("testcontainers")
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:17-alpine", username="test", password="test") as pg:
+        raw = pg.get_connection_url().replace("psycopg2", "psycopg")
+        engine = create_async_engine(raw, pool_size=5, max_overflow=2)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with engine.begin() as conn:
+            await conn.execute(text(_TEST_TABLE))
+        school = uuid4()
+
+        async def write_one(i: int) -> None:
+            async with maker() as s:
+                async with s.begin():
+                    svc = AuditService(
+                        s,
+                        Actor(
+                            user_id=uuid4(),
+                            school_id=school,
+                            token_version=1,
+                            session_id=uuid4(),
+                        ),
+                    )
+                    await svc.write("job.pass", entity_type="test", after={"i": i})
+
+        for i in range(3):
+            await write_one(i)
+
+        async with maker() as s:
+            ok, errors = await verify_school_chain(s, school)
+        assert ok, errors
+
+        # A school with no events verifies trivially (empty chain).
+        async with maker() as s:
+            ok, _ = await verify_school_chain(s, uuid4())
+        assert ok
+
+        # Tamper: rewrite a payload column in place, keeping the stored hash.
+        async with maker() as s:
+            await s.execute(
+                text("UPDATE audit_events SET action = 'forged' WHERE school_id = :sid"),
+                {"sid": school},
+            )
+            await s.commit()
+        async with maker() as s:
+            ok, errors = await verify_school_chain(s, school)
+        assert not ok
+        assert any("tamper detected" in err for err in errors)
+
+        await engine.dispose()
+
+
+async def test_verify_chains_job_alerts_on_a_broken_chain(monkeypatch) -> None:
+    """The cron job: iterates schools, verifies each, and bumps the alert
+    metric exactly once per broken chain (valid chains don't count). With no
+    throne URL configured the break stays local (metric + log line)."""
+    from uuid import uuid4
+
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.access.service import Actor
+    from app.audit.service import AuditService
+    from app.platform.metrics import metrics
+
+    pytest.importorskip("testcontainers")
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer("postgres:17-alpine", username="test", password="test") as pg:
+        raw = pg.get_connection_url().replace("psycopg2", "psycopg")
+        engine = create_async_engine(raw, pool_size=5, max_overflow=2)
+        maker = async_sessionmaker(engine, expire_on_commit=False)
+        async with engine.begin() as conn:
+            await conn.execute(text(_TEST_TABLE))
+
+        valid_school, broken_school = uuid4(), uuid4()
+
+        async def write_one(school, i: int) -> None:
+            async with maker() as s:
+                async with s.begin():
+                    svc = AuditService(
+                        s,
+                        Actor(
+                            user_id=uuid4(),
+                            school_id=school,
+                            token_version=1,
+                            session_id=uuid4(),
+                        ),
+                    )
+                    await svc.write("job.pass", entity_type="test", after={"i": i})
+
+        await write_one(valid_school, 1)
+        await write_one(valid_school, 2)
+        await write_one(broken_school, 1)
+        async with maker() as s:  # tamper the broken school's only event
+            await s.execute(
+                text("UPDATE audit_events SET action = 'forged' WHERE school_id = :sid"),
+                {"sid": broken_school},
+            )
+            await s.commit()
+
+        monkeypatch.setattr("app.platform.db.get_sessionmaker", lambda: maker)
+        from app.audit.jobs import verify_chains
+
+        before = metrics.audit_chain_breaks._value.get()
+        await verify_chains({})
+        after = metrics.audit_chain_breaks._value.get()
+
+        assert after == before + 1, "exactly one broken chain → one alert"
+        await engine.dispose()

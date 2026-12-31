@@ -16,6 +16,17 @@ export const API_BASE_URL: string =
   (import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8001";
 
 const REFRESH_KEY = "markbook.refresh";
+/**
+ * The browser's stable device identity for login gating (round-1 D1 + follow-up).
+ * Two pieces back the "device" on the web:
+ *  - DEVICE_KEY: the per-browser identity, a lookup + display key for Devices;
+ *  - DEVICE_TOKEN_KEY: the server-issued secret token minted at first login.
+ * A registered device must present BOTH. The token is stored as its raw form
+ * here; the API keeps only its SHA-256. Forgetting it (cleared storage) sends
+ * the device back to "not approved" until an administrator re-approves it.
+ */
+const DEVICE_KEY = "markbook.deviceId";
+const DEVICE_TOKEN_KEY = "markbook.deviceToken";
 
 const store = {
   get(key: string): string | null {
@@ -58,6 +69,80 @@ export const tokens = {
   },
 };
 
+/**
+ * The stable identity this browser presents at login (round-1 D1). Generated
+ * once and persisted, so the same browser is recognised across page loads.
+ * The API registers the school's first-ever device on first login and rejects
+ * unregistered browsers until an administrator approves them in Devices.
+ */
+export function deviceId(): string {
+  let id = store.get(DEVICE_KEY);
+  if (!id) {
+    id = newIdempotencyKey();
+    store.set(DEVICE_KEY, id);
+  }
+  return id;
+}
+
+/**
+ * The server-issued device token for this browser, or null if it has not been
+ * minted yet (first login / post-approval). Presented alongside `deviceId` at
+ * every login. The API mints (and returns) it on the first credentialled
+ * login; we persist it here once handed back.
+ */
+export function deviceToken(): string | null {
+  return store.get(DEVICE_TOKEN_KEY);
+}
+
+export function saveDeviceToken(token: string): void {
+  store.set(DEVICE_TOKEN_KEY, token);
+}
+
+export function clearDeviceToken(): void {
+  store.set(DEVICE_TOKEN_KEY, null);
+}
+
+/**
+ * True when this web bundle is running inside the Tauri desktop shell (which
+ * wraps the same `web/dist` the browser serves — its frontendDist). The shell
+ * exposes the IPC bridge on `window.__TAURI_INTERNALS__`; the browser never
+ * has it, so feature-detecting keeps this bundle hermetic in both places.
+ */
+export function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+let machineIdPromise: Promise<string | null> | null = null;
+
+/**
+ * The machine-bound identity the desktop shell reports (get_machine_id:
+ * /etc/machine-id on Linux, a persisted id elsewhere). Null outside the shell.
+ */
+export function tauriMachineId(): Promise<string | null> {
+  if (!inTauri()) return Promise.resolve(null);
+  machineIdPromise ??= (async () => {
+    try {
+      // Loaded only on the desktop, where @tauri-apps/api is a real dep.
+      const { invoke } = await import("@tauri-apps/api/core");
+      const id = await invoke<string>("get_machine_id");
+      return typeof id === "string" && id.length > 0 ? id : null;
+    } catch {
+      return null; // IPC failure → fall back to the browser identity
+    }
+  })();
+  return machineIdPromise;
+}
+
+/**
+ * The device identity this client presents at login:
+ *  - desktop (Tauri): the machine-bound ID, so installed apps are never
+ *    orphaned by cleared browser data;
+ *  - browser: the per-browser random identity.
+ */
+export async function deviceIdentity(): Promise<string> {
+  return (await tauriMachineId()) ?? deviceId();
+}
+
 /** True while a refresh round-trip is in flight — callers render a spinner. */
 export let refreshInFlight = false;
 
@@ -99,6 +184,35 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshing;
 }
 
+/**
+ * Routes that deliberately carry no Idempotency-Key. The header is the
+ * create/transition contract (spec §8, option A — enforced API-wide); these
+ * are the exceptions the API itself does not require, here kept clean: auth
+ * round-trips, the query-shaped duplicate check, and sync push (which has
+ * its own durable per-op dedupe, Phase 7).
+ */
+const IDEMPOTENCY_EXCLUDED = [
+  "/api/v1/auth/login",
+  "/api/v1/auth/logout",
+  "/api/v1/auth/reauth",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/users/me/mfa/verify",
+  "/api/v1/students/check-duplicates",
+  "/api/v1/sync/push",
+];
+
+/** A unique key per logical attempt. Prefers crypto.randomUUID (secure
+ * context) with a simple fallback for environments without it (old jsdom,
+ * some test runners) — the server only requires a non-empty string, and the
+ * value travels inside the Request, so the seam reuses it when it replays
+ * the same call after a 401-refresh. */
+export function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 const authedFetch: typeof fetch = async (input, init) => {
   // openapi-fetch hands us a fully-formed Request (init may be empty), so the
   // headers must come from the REQUEST, not from init: building them from
@@ -109,6 +223,17 @@ const authedFetch: typeof fetch = async (input, init) => {
   const access = tokens.access;
   if (access && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${access}`);
+  }
+  // Idempotency-Key (spec §8, option A): every create/transition POST carries
+  // one. Generated ONCE per logical attempt and reused if this same call is
+  // replayed after a 401-refresh, so a retry dedupes server-side instead of
+  // double-applying. Excluded routes above never get it.
+  const reqUrl = String(input instanceof Request ? input.url : input);
+  const method = (input instanceof Request ? input.method : init?.method ?? "GET").toUpperCase();
+  if (method === "POST" && !IDEMPOTENCY_EXCLUDED.some((p) => reqUrl.includes(p))) {
+    if (!headers.has("Idempotency-Key")) {
+      headers.set("Idempotency-Key", newIdempotencyKey());
+    }
   }
   // A fresh Request per call so a 401-retry can re-send the body: cloning
   // the ORIGINAL input per attempt — a Request's body can only be read
@@ -138,3 +263,4 @@ const authedFetch: typeof fetch = async (input, init) => {
 };
 
 export const api = createClient<paths>({ baseUrl: API_BASE_URL, fetch: authedFetch });
+

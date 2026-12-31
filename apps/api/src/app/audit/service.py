@@ -16,8 +16,10 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.service import Actor
+from app.audit import schemas
 from app.platform.logging import get_logger
 from app.platform.models import AuditEvent
+from app.platform.pagination import Cursor
 
 log = get_logger("audit")
 
@@ -45,6 +47,73 @@ def compute_chain_hash(prev_hash: bytes | None, event: dict[str, Any]) -> bytes:
     if prev_hash:
         return hashlib.sha256(prev_hash + payload).digest()
     return hashlib.sha256(payload).digest()
+
+
+async def verify_school_chain(
+    session: AsyncSession, school_id: UUID
+) -> tuple[bool, list[str]]:
+    """Verify one school's hash chain: (ok, error_messages).
+
+    Module-level seam so the nightly worker job (% `audit/verify_chains`) can
+    verify without fabricating an actor; the `AuditService.verify_chain`
+    method below delegates here so existing tests and callers keep working.
+    """
+    from sqlalchemy import text as _text
+
+    result = await session.execute(
+        _text(
+            "SELECT id, school_id, at, actor_id, actor_ip, action, entity_type, entity_id, "
+            "before, after, reason, request_id, prev_hash, hash "
+            "FROM audit_events WHERE school_id = :sid ORDER BY at ASC, id ASC"
+        ).bindparams(sid=school_id)
+    )
+    rows = result.fetchall()
+    prev_hash: bytes | None = None
+    errors: list[str] = []
+
+    for row in rows:
+        (
+            row_id,
+            row_school,
+            at,
+            actor_id,
+            actor_ip,
+            action,
+            entity_type,
+            entity_id,
+            before,
+            after,
+            reason,
+            request_id,
+            stored_prev_hash,
+            stored_hash,
+        ) = row
+
+        # This dict MUST mirror write()'s event_dict field-for-field —
+        # the chain only verifies when both sides hash the same shape.
+        # (verify_chain omitted actor_ip until the Phase 8 load-test work
+        # exposed it: every event failed verification.)
+        event_dict = {
+            "school_id": str(row_school) if row_school else None,
+            "at": at,
+            "actor_id": str(actor_id) if actor_id else None,
+            "actor_ip": actor_ip,
+            "action": action,
+            "entity_type": entity_type,
+            "entity_id": str(entity_id) if entity_id else None,
+            "before": before,
+            "after": after,
+            "reason": reason,
+            "request_id": request_id,
+        }
+        expected_hash = compute_chain_hash(prev_hash, event_dict)
+        if stored_prev_hash != prev_hash:
+            errors.append(f"{row_id}: prev_hash mismatch")
+        if stored_hash != expected_hash:
+            errors.append(f"{row_id}: hash mismatch (tamper detected)")
+        prev_hash = stored_hash
+
+    return len(errors) == 0, errors
 
 
 class AuditService:
@@ -133,60 +202,55 @@ class AuditService:
         return event.id
 
     async def verify_chain(self, school_id: UUID) -> tuple[bool, list[str]]:
-        """Verify the hash chain for a school. Returns (ok, error_messages)."""
-        from sqlalchemy import text as _text
+        """Verify the hash chain for a school. Returns (ok, error_messages).
 
-        result = await self._s.execute(
-            _text(
-                "SELECT id, school_id, at, actor_id, actor_ip, action, entity_type, entity_id, "
-                "before, after, reason, request_id, prev_hash, hash "
-                "FROM audit_events WHERE school_id = :sid ORDER BY at ASC, id ASC"
-            ).bindparams(sid=school_id)
+        Thin delegate to the module-level `verify_school_chain`: the nightly
+        worker job calls the seam directly (no actor needed here)."""
+        return await verify_school_chain(self._s, school_id)
+
+    async def list_events(
+        self,
+        *,
+        school_id: UUID,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[schemas.AuditEventItem], int, int, str | None, str | None]:
+        """Paged review of one school's event log, newest first (spec §6.6).
+
+        Read-only over the append-only log; keyset-paginated on (at, id) like
+        every list endpoint. Returns (items, total, returned, next_cursor,
+        prev_cursor)."""
+        from sqlalchemy import select
+
+        from app.platform.pagination import page_window
+
+        stmt = select(AuditEvent).where(AuditEvent.school_id == school_id)
+        rows, total, returned, next_cursor, prev_cursor = await page_window(
+            self._s,
+            stmt,
+            sort_col=AuditEvent.at,
+            pk_col=AuditEvent.id,
+            sort_value_of=lambda e: e.at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+            descending=True,
         )
-        rows = result.fetchall()
-        prev_hash: bytes | None = None
-        errors: list[str] = []
-
-        for row in rows:
-            (
-                row_id,
-                row_school,
-                at,
-                actor_id,
-                actor_ip,
-                action,
-                entity_type,
-                entity_id,
-                before,
-                after,
-                reason,
-                request_id,
-                stored_prev_hash,
-                stored_hash,
-            ) = row
-
-            # This dict MUST mirror write()'s event_dict field-for-field —
-            # the chain only verifies when both sides hash the same shape.
-            # (verify_chain omitted actor_ip until the Phase 8 load-test work
-            # exposed it: every event failed verification.)
-            event_dict = {
-                "school_id": str(row_school) if row_school else None,
-                "at": at,
-                "actor_id": str(actor_id) if actor_id else None,
-                "actor_ip": actor_ip,
-                "action": action,
-                "entity_type": entity_type,
-                "entity_id": str(entity_id) if entity_id else None,
-                "before": before,
-                "after": after,
-                "reason": reason,
-                "request_id": request_id,
-            }
-            expected_hash = compute_chain_hash(prev_hash, event_dict)
-            if stored_prev_hash != prev_hash:
-                errors.append(f"{row_id}: prev_hash mismatch")
-            if stored_hash != expected_hash:
-                errors.append(f"{row_id}: hash mismatch (tamper detected)")
-            prev_hash = stored_hash
-
-        return len(errors) == 0, errors
+        items = [
+            schemas.AuditEventItem(
+                id=e.id,
+                at=e.at,
+                actor_id=e.actor_id,
+                action=e.action,
+                entity_type=e.entity_type,
+                entity_id=e.entity_id,
+                before=e.before,
+                after=e.after,
+                reason=e.reason,
+                request_id=e.request_id,
+            )
+            for e in rows
+        ]
+        return items, total, returned, next_cursor, prev_cursor

@@ -77,7 +77,10 @@ class AssessmentCreate(BaseModel):
     class_id: UUID
     section_id: UUID | None = None
     subject_id: UUID
-    template_version_id: UUID
+    # Template is OPTIONAL (owner brief 2026-12-27): an assessment may be
+    # created before its scoring template is chosen. The sheet/apply paths
+    # stay template-driven and refuse with a clear message until one is set.
+    template_version_id: UUID | None = None
 
 
 class AssessmentResponse(BaseModel):
@@ -88,7 +91,7 @@ class AssessmentResponse(BaseModel):
     class_id: UUID
     section_id: UUID | None
     subject_id: UUID
-    template_version_id: UUID
+    template_version_id: UUID | None
     workflow_state: str
     version: int
 

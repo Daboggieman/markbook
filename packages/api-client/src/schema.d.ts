@@ -21,6 +21,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Metrics Endpoint */
+        get: operations["metrics_endpoint_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -32,7 +49,7 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Password login. Throttled per (email, IP) and per IP (spec Â§7.1).
+         * @description Password login. Throttled per (email, IP) and per IP (spec §7.1).
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -72,7 +89,7 @@ export interface paths {
         put?: never;
         /**
          * Logout
-         * @description Revoke the current session (spec Â§7.1).
+         * @description Revoke the current session (spec §7.1).
          *
          *     Self-service: any signed-in principal may end their OWN session — a
          *     permission gate here (e.g. sessions.manage) would 403 every ordinary
@@ -186,13 +203,17 @@ export interface paths {
         };
         /**
          * List Users
-         * @description List users scoped to the actor's school (RLS enforced).
+         * @description List staff scoped to the actor's school (RLS enforced), searchable by
+         *     name / email / username / staff number and filterable by class
+         *     (a teaching assignment to that class). Paginated (spec §2.3).
          */
         get: operations["list_users_api_v1_auth_users_get"];
         put?: never;
         /**
          * Create User
-         * @description Create a user. Cannot create a Super Admin without roles.manage.
+         * @description Create a user. Creating a Super Admin requires roles.manage (the
+         *     flag is not granted by users.create — the promise made here is enforced
+         *     below, not just documented).
          */
         post: operations["create_user_api_v1_auth_users_post"];
         delete?: never;
@@ -218,7 +239,7 @@ export interface paths {
          * Change User Status
          * @description Change a user's status (active/suspended/deactivated).
          *
-         *     Deactivating the last active Super Admin returns 409 (spec Â§7.1 D9).
+         *     Deactivating the last active Super Admin returns 409 (spec §7.1 D9).
          */
         patch: operations["change_user_status_api_v1_auth_users__user_id__patch"];
         trace?: never;
@@ -267,6 +288,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles/{role_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Role
+         * @description Delete a custom role. Super-admin and preset roles are protected.
+         *     Because grants are re-read from the database on every request, deleting a
+         *     role revokes it from its holders IMMEDIATELY (the cascade drops the
+         *     user-role junctions and the role's permission grants).
+         */
+        delete: operations["delete_role_api_v1_roles__role_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Role
+         * @description Rename a role and/or set its description. Preset roles may be renamed
+         *     too (the labels are a starting point, not a cage). Super-admin roles keep
+         *     their name — the "Super Admin" marker is load-bearing in several places.
+         */
+        patch: operations["update_role_api_v1_roles__role_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/roles/{role_id}/permissions/{permission_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Role Permission
+         * @description Detach one permission from a role (the counterpart of the assign
+         *     route). A role may end up with no grants — that is a valid view-only
+         *     role; the UI still shows it.
+         */
+        delete: operations["remove_role_permission_api_v1_roles__role_id__permissions__permission_code__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/permissions": {
         parameters: {
             query?: never;
@@ -297,6 +369,8 @@ export interface paths {
         /**
          * List User Roles
          * @description Roles the user holds — the per-user management screen reads this.
+         *     The target user must be in the actor's school (RLS would hide foreign
+         *     rows anyway; this keeps the API surface consistent with assign/revoke).
          */
         get: operations["list_user_roles_api_v1_users__user_id__roles_get"];
         put?: never;
@@ -323,9 +397,31 @@ export interface paths {
         post?: never;
         /**
          * Revoke Role From User
-         * @description Revoke one role grant.
+         * @description Revoke one role grant. Both the user and the role must live in the
+         *     actor's school (RLS would block a foreign grant revoke anyway; this keeps
+         *     the responses clean instead of a silent no-op).
          */
         delete: operations["revoke_role_from_user_api_v1_users__user_id__roles__role_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Audit Events
+         * @description Newest-first review of the school's event log (spec §6.6).
+         */
+        get: operations["list_audit_events_api_v1_audit_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -340,8 +436,9 @@ export interface paths {
         };
         /**
          * List Students
-         * @description Roster, name-ordered. 'assigned'-scope callers see only their own
-         *     classes (teacher assignments, spec §7.2); requires session_id then.
+         * @description Roster, name-ordered, paginated. 'assigned'-scope callers see only
+         *     their own classes (teacher assignments, spec §7.2); requires session_id
+         *     then. `q` matches name or admission/registration number.
          */
         get: operations["list_students_api_v1_students_get"];
         put?: never;
@@ -385,7 +482,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Student */
+        /**
+         * Get Student
+         * @description Full student detail (round-1 S4): gated on the view_details capability,
+         *     separate from the roster list (students.view).
+         */
         get: operations["get_student_api_v1_students__student_id__get"];
         put?: never;
         post?: never;
@@ -411,6 +512,27 @@ export interface paths {
          *     context — the row is stamped, not removed.
          */
         post: operations["archive_student_api_v1_students__student_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/unarchive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unarchive Student
+         * @description Reverse an archive (round-1 S2): status back to active, archived_at
+         *     cleared. Same version discipline and history invariance as archive.
+         */
+        post: operations["unarchive_student_api_v1_students__student_id__unarchive_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -447,6 +569,51 @@ export interface paths {
         /** Create Guardian */
         post: operations["create_guardian_api_v1_guardians_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Student Documents
+         * @description The student's uploaded material with time-limited download URLs.
+         */
+        get: operations["list_student_documents_api_v1_students__student_id__documents_get"];
+        put?: never;
+        /**
+         * Upload Student Document
+         * @description Store one student file (PDF or image). Multipart form: `file` + `kind`
+         *     ('passport' | 'document') + optional `description`.
+         */
+        post: operations["upload_student_document_api_v1_students__student_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{student_id}/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Student Document
+         * @description Remove a document reference (the object in storage stays — append-only).
+         */
+        delete: operations["delete_student_document_api_v1_students__student_id__documents__document_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -498,11 +665,30 @@ export interface paths {
         /** List Levels */
         get: operations["list_levels_api_v1_educational_levels_get"];
         put?: never;
-        post?: never;
+        /** Create Level */
+        post: operations["create_level_api_v1_educational_levels_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/educational-levels/{level_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Level */
+        delete: operations["delete_level_api_v1_educational_levels__level_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Level */
+        patch: operations["update_level_api_v1_educational_levels__level_id__patch"];
         trace?: never;
     };
     "/api/v1/classes": {
@@ -577,6 +763,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/academic-sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Session
+         * @description Guarded delete (G2): 409 while terms or enrolments reference it.
+         */
+        delete: operations["delete_session_api_v1_academic_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classes/{class_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Class
+         * @description Guarded delete (G2): 409 while any enrolment references the class.
+         */
+        delete: operations["delete_class_api_v1_classes__class_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{section_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Section
+         * @description Guarded delete (G2): 409 while enrolments or offered class-subjects
+         *     reference the section.
+         */
+        delete: operations["delete_section_api_v1_sections__section_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subjects/{subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Subject
+         * @description Guarded delete (G2): 409 while any student is enrolled in it.
+         */
+        delete: operations["delete_subject_api_v1_subjects__subject_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class-subjects/{class_subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Class Subject
+         * @description Guarded delete (G2): 409 while any student is enrolled in it.
+         */
+        delete: operations["delete_class_subject_api_v1_class_subjects__class_subject_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/enrolments": {
         parameters: {
             query?: never;
@@ -590,7 +877,8 @@ export interface paths {
          * Create Enrolment
          * @description Enrol a student: creates the enrolment and one subject_enrolment per
          *     class subject (spec §6.3). One live enrolment per student per session —
-         *     a second returns 409.
+         *     a second returns 409. Gate is OR: a Registrar holding `enrolments.create`
+         *     may enrol without the full academic-management bundle.
          */
         post: operations["create_enrolment_api_v1_enrolments_post"];
         delete?: never;
@@ -720,13 +1008,14 @@ export interface paths {
          * @description Scope-filtered (spec §7.2): 'assigned' callers see only assessments
          *     covered by their teacher assignments. `workflow_state` is the review
          *     queue's filter (Phase 6 — reviewers list submitted/under_review).
+         *     Newest first, keyset-paginated.
          */
         get: operations["list_assessments_api_v1_assessments_get"];
         put?: never;
         /**
          * Create Assessment
-         * @description One result set per (term, class, section, subject); the template
-         *     version must be active.
+         * @description One result set per (term, class, section, subject); a chosen template
+         *     version must be active, but choosing one is optional (owner brief).
          */
         post: operations["create_assessment_api_v1_assessments_post"];
         delete?: never;
@@ -751,6 +1040,27 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/{assessment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Assessment
+         * @description Guarded delete (G2): 409 while scores/results history exists.
+         *     `assessments.manage` is the gate — deleting an assessment is an admin act.
+         */
+        delete: operations["delete_assessment_api_v1_assessments__assessment_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -795,6 +1105,9 @@ export interface paths {
          * @description Queue a bulk import (202 — long operation, spec §8). The job applies
          *     valid rows and reports invalid ones per row number at GET /jobs/{job_id}.
          *     The Arq trigger is best-effort after the durable jobs row commits.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original job) instead of enqueueing a second run.
          */
         post: operations["import_scores_api_v1_assessments__assessment_id__scores_import_post"];
         delete?: never;
@@ -845,6 +1158,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dashboard Summary
+         * @description The signed-in user's school dashboard, permission-gated per component.
+         */
+        get: operations["dashboard_summary_api_v1_dashboard_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/grading-schemes": {
         parameters: {
             query?: never;
@@ -858,8 +1191,8 @@ export interface paths {
         /**
          * Create Scheme
          * @description Save a scheme definition: a new name starts at draft version 1, an
-         *     existing name creates the NEXT version â€” editing never rewrites an
-         *     existing version (spec Â§9.4).
+         *     existing name creates the NEXT version — editing never rewrites an
+         *     existing version (spec §9.4).
          */
         post: operations["create_scheme_api_v1_grading_schemes_post"];
         delete?: never;
@@ -896,7 +1229,7 @@ export interface paths {
         put?: never;
         /**
          * Activate Scheme
-         * @description Draft â†’ active; the previously active version of the same scheme name
+         * @description Draft → active; the previously active version of the same scheme name
          *     is retired. Processing cites an exact version, so retiring changes
          *     nothing already recorded.
          */
@@ -918,10 +1251,13 @@ export interface paths {
         put?: never;
         /**
          * Process Results
-         * @description Queue result processing (202 â€” async, spec Â§8). The body names the
+         * @description Queue result processing (202 — async, spec §8). The body names the
          *     scheme VERSION to use; the template version is the one the assessment
-         *     pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
+         *     pins. Recalculation is explicit and creates a NEW run (spec §9.4); the
          *     job's progress is at GET /jobs/{job_id}.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original run) instead of enqueueing a second processing job.
          */
         post: operations["process_results_api_v1_assessments__assessment_id__process_post"];
         delete?: never;
@@ -940,7 +1276,7 @@ export interface paths {
         /**
          * List Processing Runs
          * @description Run history for the assessment, newest first; older runs are retained
-         *     (spec Â§9.4).
+         *     (spec §9.4). Keyset-paginated.
          */
         get: operations["list_processing_runs_api_v1_assessments__assessment_id__processing_runs_get"];
         put?: never;
@@ -1133,6 +1469,9 @@ export interface paths {
          * @description Queue report-card generation for a published assessment (202 — async,
          *     spec §8). The job's progress is at GET /jobs/{job_id}; the rendered
          *     documents appear there as they are written.
+         *
+         *     Idempotent: a retry with the same key and body returns the stored 202
+         *     (the original job) instead of enqueueing a second run.
          */
         post: operations["request_report_cards_api_v1_documents_report_cards_post"];
         delete?: never;
@@ -1152,7 +1491,9 @@ export interface paths {
         put?: never;
         /**
          * Request Transcript
-         * @description Queue a transcript for one subject enrolment (202 — async).
+         * @description Queue a transcript for one subject enrolment (202 — async). Idempotent:
+         *     a retry with the same key and body returns the stored 202 (the original
+         *     job) instead of enqueueing a second run.
          */
         post: operations["request_transcript_api_v1_documents_transcripts_post"];
         delete?: never;
@@ -1170,9 +1511,9 @@ export interface paths {
         };
         /**
          * List Assessment Documents
-         * @description Published documents for one assessment, student-named, versions
-         *     ascending (Phase 6 reports screen). Read-only over the INSERT-only
-         *     table; downloads go through /{document_id}/download which audits.
+         * @description Published documents for one assessment, student-named, newest first
+         *     (Phase 6 reports screen). Read-only over the INSERT-only table; downloads
+         *     go through /{document_id}/download which audits.
          */
         get: operations["list_assessment_documents_api_v1_documents_assessment__assessment_id__get"];
         put?: never;
@@ -1195,9 +1536,10 @@ export interface paths {
          * @description A signed, short-lived download URL for a published document.
          *
          *     The permission follows the document's kind: transcripts demand
-         *     transcripts.generate even when the caller holds reports.view (the
-         *     require() dependency itself re-checks, its own session and grants).
-         *     Every download is audited (08-security-and-operations).
+         *     transcripts.generate even when the caller holds reports.view (re-checked
+         *     against the caller's grants below — the same session and grants the route
+         *     authenticated with). Every download is audited
+         *     (08-security-and-operations).
          */
         get: operations["download_document_api_v1_documents__document_id__download_get"];
         put?: never;
@@ -1219,8 +1561,11 @@ export interface paths {
         put?: never;
         /**
          * Register Device
-         * @description Register a device for offline work (spec §11.1 step 1). The per-device
-         *     key comes back ONCE — this response is its only delivery.
+         * @description Register a device for offline work (spec §11.1 step 1). A fresh
+         *     per-device key is returned for the client to keep (shown once, never
+         *     retrievable again) — today it is informational only: sync requests
+         *     authenticate with the JWT plus `x-device-id` (server-confirmed active +
+         *     owned). The key is retained for future offline re-authentication.
          */
         post: operations["register_device_api_v1_sync_devices_register_post"];
         delete?: never;
@@ -1238,7 +1583,9 @@ export interface paths {
         };
         /**
          * List Devices
-         * @description The current user's registered devices (own only).
+         * @description Registered devices, oldest first. A `devices.manage` holder sees every
+         *     device in the school (including pending login requests to approve);
+         *     everyone else sees their own.
          */
         get: operations["list_devices_api_v1_sync_devices_get"];
         put?: never;
@@ -1260,10 +1607,55 @@ export interface paths {
         put?: never;
         /**
          * Revoke Device
-         * @description Revoke one of the user's own devices (spec §13.1). The device wipes
-         *     its local data on its next contact.
+         * @description Revoke a device (spec §13.1). The device wipes its local data on its
+         *     next contact. A `devices.manage` holder may revoke any school device;
+         *     everyone else only their own.
          */
         post: operations["revoke_device_api_v1_sync_devices__device_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/devices/{device_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Device
+         * @description Approve a pending login device (round-1 D1). The browser may then sign
+         *     in. Nothing is changed when the device is already approved or revoked.
+         */
+        post: operations["approve_device_api_v1_sync_devices__device_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sync/devices/{device_id}/re-register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reregister Device
+         * @description Put a revoked login device back into the pending-approval queue (owner
+         *     ruling 2026-12-29): same browser identity can be approved and re-tokenise
+         *     instead of being locked out forever. A `devices.manage` holder may
+         *     re-register any school device; everyone else only their own.
+         */
+        post: operations["reregister_device_api_v1_sync_devices__device_id__re_register_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1383,6 +1775,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * ActivityItem
+         * @description One recent audit event, humanised for the dashboard feed.
+         */
+        ActivityItem: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Action */
+            action: string;
+            /** Label */
+            label: string;
+            /** Actor Name */
+            actor_name: string | null;
+            /** Entity Type */
+            entity_type: string | null;
+        };
         /** AssessmentCreate */
         AssessmentCreate: {
             /**
@@ -1402,11 +1813,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
-            /**
-             * Template Version Id
-             * Format: uuid
-             */
-            template_version_id: string;
+            /** Template Version Id */
+            template_version_id?: string | null;
         };
         /** AssessmentResponse */
         AssessmentResponse: {
@@ -1432,11 +1840,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
-            /**
-             * Template Version Id
-             * Format: uuid
-             */
-            template_version_id: string;
+            /** Template Version Id */
+            template_version_id: string | null;
             /** Workflow State */
             workflow_state: string;
             /** Version */
@@ -1470,10 +1875,55 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** AuditEventItem */
+        AuditEventItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Actor Id */
+            actor_id: string | null;
+            /** Action */
+            action: string;
+            /** Entity Type */
+            entity_type: string | null;
+            /** Entity Id */
+            entity_id: string | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /** Reason */
+            reason: string | null;
+            /** Request Id */
+            request_id: string | null;
+        };
         /** BatchScoreUpsert */
         BatchScoreUpsert: {
             /** Rows */
             rows: components["schemas"]["ScoreRowInput"][];
+        };
+        /** Body_upload_student_document_api_v1_students__student_id__documents_post */
+        Body_upload_student_document_api_v1_students__student_id__documents_post: {
+            /** Kind */
+            kind: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+            /** Description */
+            description?: string | null;
         };
         /** BootstrapAssessment */
         BootstrapAssessment: {
@@ -1611,6 +2061,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+            /** Section Id */
+            section_id?: string | null;
             /**
              * Is Optional
              * @default false
@@ -1639,6 +2091,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+            /** Section Id */
+            section_id: string | null;
             /** Is Optional */
             is_optional: boolean;
             /**
@@ -1685,6 +2139,28 @@ export interface components {
              */
             required: boolean;
         };
+        /** DashboardSummary */
+        DashboardSummary: {
+            current_session?: components["schemas"]["AcademicSessionResponse"] | null;
+            /** Students Total */
+            students_total?: number | null;
+            /** Guardians Total */
+            guardians_total?: number | null;
+            /** Classes Total */
+            classes_total?: number | null;
+            /** Subjects Total */
+            subjects_total?: number | null;
+            /** Assessments Total */
+            assessments_total?: number | null;
+            pending_reviews?: components["schemas"]["PendingReviews"] | null;
+            /**
+             * Things To Review
+             * @default []
+             */
+            things_to_review: components["schemas"]["ReviewQueue"][];
+            /** Recent Activity */
+            recent_activity?: components["schemas"]["ActivityItem"][] | null;
+        };
         /** DeviceListItem */
         DeviceListItem: {
             /**
@@ -1705,6 +2181,13 @@ export interface components {
             last_seen_at: string | null;
             /** Revoked At */
             revoked_at: string | null;
+            /** Identity */
+            identity?: string | null;
+            /**
+             * Pending Approval
+             * @default false
+             */
+            pending_approval: boolean;
         };
         /** DeviceRegisterRequest */
         DeviceRegisterRequest: {
@@ -1810,6 +2293,13 @@ export interface components {
             /** Candidates */
             candidates: components["schemas"]["DuplicateCandidate"][];
         };
+        /** EducationalLevelCreate */
+        EducationalLevelCreate: {
+            /** Name */
+            name: string;
+            /** Ordinal */
+            ordinal: number;
+        };
         /** EducationalLevelResponse */
         EducationalLevelResponse: {
             /**
@@ -1831,6 +2321,20 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** EducationalLevelUpdate */
+        EducationalLevelUpdate: {
+            /** Name */
+            name: string;
+            /** Ordinal */
+            ordinal: number;
         };
         /** EffectivePermission */
         EffectivePermission: {
@@ -2020,6 +2524,10 @@ export interface components {
             device_label?: string | null;
             /** Device Platform */
             device_platform?: string | null;
+            /** Device Id */
+            device_id?: string | null;
+            /** Device Token */
+            device_token?: string | null;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -2049,6 +2557,8 @@ export interface components {
              * @default false
              */
             requires_mfa: boolean;
+            /** Device Token */
+            device_token?: string | null;
         };
         /** MfaSetupResponse */
         MfaSetupResponse: {
@@ -2061,6 +2571,107 @@ export interface components {
         MfaVerifyRequest: {
             /** Totp Code */
             totp_code: string;
+        };
+        /** Page[AssessmentResponse] */
+        Page_AssessmentResponse_: {
+            /** Items */
+            items: components["schemas"]["AssessmentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[AuditEventItem] */
+        Page_AuditEventItem_: {
+            /** Items */
+            items: components["schemas"]["AuditEventItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[DeviceListItem] */
+        Page_DeviceListItem_: {
+            /** Items */
+            items: components["schemas"]["DeviceListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[DocumentListItem] */
+        Page_DocumentListItem_: {
+            /** Items */
+            items: components["schemas"]["DocumentListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[RunResponse] */
+        Page_RunResponse_: {
+            /** Items */
+            items: components["schemas"]["RunResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[StudentResponse] */
+        Page_StudentResponse_: {
+            /** Items */
+            items: components["schemas"]["StudentResponse"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /** Page[UserListItem] */
+        Page_UserListItem_: {
+            /** Items */
+            items: components["schemas"]["UserListItem"][];
+            /** Total */
+            total: number;
+            /** Page Size */
+            page_size: number;
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /** Prev Cursor */
+            prev_cursor?: string | null;
+        };
+        /**
+         * PendingReviews
+         * @description The review pipeline: awaiting start-review and awaiting approval.
+         */
+        PendingReviews: {
+            /** Submitted */
+            submitted: number;
+            /** Under Review */
+            under_review: number;
         };
         /** PermissionResponse */
         PermissionResponse: {
@@ -2289,6 +2900,22 @@ export interface components {
             /** Results */
             results: components["schemas"]["ProcessedResultResponse"][];
         };
+        /**
+         * ReviewQueue
+         * @description One "things to review" queue the actor may act on.
+         */
+        ReviewQueue: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Href */
+            href: string;
+            /** Workflow State */
+            workflow_state?: string | null;
+            /** Count */
+            count: number;
+        };
         /** RoleCreate */
         RoleCreate: {
             /** Name */
@@ -2330,6 +2957,8 @@ export interface components {
             name: string;
             /** Is Super Admin */
             is_super_admin: boolean;
+            /** Is Preset */
+            is_preset: boolean;
             /** Description */
             description: string | null;
             /**
@@ -2337,6 +2966,13 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** RoleUpdate */
+        RoleUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
         };
         /** RoleWithPermissions */
         RoleWithPermissions: {
@@ -2354,6 +2990,8 @@ export interface components {
             name: string;
             /** Is Super Admin */
             is_super_admin: boolean;
+            /** Is Preset */
+            is_preset: boolean;
             /** Description */
             description: string | null;
             /**
@@ -2694,6 +3332,51 @@ export interface components {
              * @default false
              */
             allow_duplicate: boolean;
+        };
+        /**
+         * StudentDocumentItem
+         * @description One stored student document with a time-limited download_url.
+         */
+        StudentDocumentItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** File Name */
+            file_name: string;
+            /** Description */
+            description: string | null;
+            /** Mime Type */
+            mime_type: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Checksum */
+            checksum: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Download Url */
+            download_url: string;
+        };
+        /**
+         * StudentDocumentUploaded
+         * @description Response to an upload — the durable metadata (id + checksum).
+         */
+        StudentDocumentUploaded: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Checksum */
+            checksum: string;
+            /** Size Bytes */
+            size_bytes: number;
         };
         /** StudentResponse */
         StudentResponse: {
@@ -3076,6 +3759,10 @@ export interface components {
             username: string;
             /** Password */
             password: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /**
              * Role Ids
              * @default []
@@ -3098,6 +3785,10 @@ export interface components {
             email: string;
             /** Username */
             username: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /** Is Super Admin */
             is_super_admin: boolean;
             /** Status */
@@ -3155,6 +3846,10 @@ export interface components {
             email: string;
             /** Username */
             username: string;
+            /** Full Name */
+            full_name?: string | null;
+            /** Staff No */
+            staff_no?: string | null;
             /** Is Super Admin */
             is_super_admin: boolean;
             /** Status */
@@ -3231,6 +3926,26 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    metrics_endpoint_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
         };
@@ -3433,7 +4148,13 @@ export interface operations {
     };
     list_users_api_v1_auth_users_get: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string | null;
+                class_id?: string | null;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3446,7 +4167,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserListItem"][];
+                    "application/json": components["schemas"]["Page_UserListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3454,7 +4184,9 @@ export interface operations {
     create_user_api_v1_auth_users_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3542,7 +4274,9 @@ export interface operations {
     create_role_api_v1_roles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3575,7 +4309,9 @@ export interface operations {
     assign_role_permissions_api_v1_roles__role_id__permissions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 role_id: string;
             };
@@ -3595,6 +4331,100 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoleWithPermissions"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_role_api_v1_roles__role_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_role_api_v1_roles__role_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_role_permission_api_v1_roles__role_id__permissions__permission_code__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+                permission_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3661,7 +4491,9 @@ export interface operations {
     assign_role_to_user_api_v1_users__user_id__roles_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 user_id: string;
             };
@@ -3729,14 +4561,12 @@ export interface operations {
             };
         };
     };
-    list_students_api_v1_students_get: {
+    list_audit_events_api_v1_audit_events_get: {
         parameters: {
             query?: {
-                session_id?: string | null;
-                class_id?: string | null;
-                status?: string | null;
-                q?: string | null;
-                limit?: number;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -3750,7 +4580,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StudentResponse"][];
+                    "application/json": components["schemas"]["Page_AuditEventItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_students_api_v1_students_get: {
+        parameters: {
+            query?: {
+                session_id?: string | null;
+                class_id?: string | null;
+                status?: string | null;
+                q?: string | null;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StudentResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -3767,7 +4634,9 @@ export interface operations {
     create_student_api_v1_students_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3899,7 +4768,46 @@ export interface operations {
     archive_student_api_v1_students__student_id__archive_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unarchive_student_api_v1_students__student_id__unarchive_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 student_id: string;
             };
@@ -3965,7 +4873,9 @@ export interface operations {
     link_guardian_api_v1_students__student_id__guardians_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 student_id: string;
             };
@@ -4002,7 +4912,9 @@ export interface operations {
     create_guardian_api_v1_guardians_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4020,6 +4932,104 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GuardianResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_student_documents_api_v1_students__student_id__documents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentDocumentItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_student_document_api_v1_students__student_id__documents_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                student_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_student_document_api_v1_students__student_id__documents_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentDocumentUploaded"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_student_document_api_v1_students__student_id__documents__document_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                student_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4055,7 +5065,9 @@ export interface operations {
     create_session_api_v1_academic_sessions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4119,7 +5131,9 @@ export interface operations {
     create_term_api_v1_terms_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4169,6 +5183,107 @@ export interface operations {
             };
         };
     };
+    create_level_api_v1_educational_levels_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EducationalLevelCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EducationalLevelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_level_api_v1_educational_levels__level_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                level_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_level_api_v1_educational_levels__level_id__patch: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                level_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EducationalLevelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EducationalLevelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_classes_api_v1_classes_get: {
         parameters: {
             query?: {
@@ -4203,7 +5318,9 @@ export interface operations {
     create_class_api_v1_classes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4267,7 +5384,9 @@ export interface operations {
     create_section_api_v1_sections_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4320,7 +5439,9 @@ export interface operations {
     create_subject_api_v1_subjects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4384,7 +5505,9 @@ export interface operations {
     create_class_subject_api_v1_class_subjects_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4414,10 +5537,157 @@ export interface operations {
             };
         };
     };
-    create_enrolment_api_v1_enrolments_post: {
+    delete_session_api_v1_academic_sessions__session_id__delete: {
         parameters: {
             query?: never;
             header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_class_api_v1_classes__class_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_section_api_v1_sections__section_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_subject_api_v1_subjects__subject_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_class_subject_api_v1_class_subjects__class_subject_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                class_subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_enrolment_api_v1_enrolments_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4482,7 +5752,9 @@ export interface operations {
     create_teacher_assignment_api_v1_teacher_assignments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4515,7 +5787,9 @@ export interface operations {
     run_promotion_api_v1_promotions_run_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4568,7 +5842,9 @@ export interface operations {
     create_template_api_v1_assessment_templates_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4632,7 +5908,9 @@ export interface operations {
     create_template_version_api_v1_assessment_templates__template_id__versions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 template_id: string;
             };
@@ -4667,7 +5945,9 @@ export interface operations {
     activate_template_version_api_v1_template_versions__version_id__activate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 version_id: string;
             };
@@ -4698,10 +5978,14 @@ export interface operations {
     list_assessments_api_v1_assessments_get: {
         parameters: {
             query?: {
+                session_id?: string | null;
                 term_id?: string | null;
                 class_id?: string | null;
                 subject_id?: string | null;
                 workflow_state?: string | null;
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
             };
             header?: never;
             path?: never;
@@ -4715,7 +5999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AssessmentResponse"][];
+                    "application/json": components["schemas"]["Page_AssessmentResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -4732,7 +6016,9 @@ export interface operations {
     create_assessment_api_v1_assessments_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4793,6 +6079,35 @@ export interface operations {
             };
         };
     };
+    delete_assessment_api_v1_assessments__assessment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     batch_upsert_scores_api_v1_assessments__assessment_id__scores_put: {
         parameters: {
             query?: never;
@@ -4831,7 +6146,9 @@ export interface operations {
     import_scores_api_v1_assessments__assessment_id__scores_import_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -4927,6 +6244,26 @@ export interface operations {
             };
         };
     };
+    dashboard_summary_api_v1_dashboard_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardSummary"];
+                };
+            };
+        };
+    };
     list_schemes_api_v1_grading_schemes_get: {
         parameters: {
             query?: never;
@@ -4950,7 +6287,9 @@ export interface operations {
     create_scheme_api_v1_grading_schemes_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5014,7 +6353,9 @@ export interface operations {
     activate_scheme_api_v1_grading_schemes__scheme_id__activate_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 scheme_id: string;
             };
@@ -5045,7 +6386,9 @@ export interface operations {
     process_results_api_v1_assessments__assessment_id__process_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5081,7 +6424,11 @@ export interface operations {
     };
     list_processing_runs_api_v1_assessments__assessment_id__processing_runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path: {
                 assessment_id: string;
@@ -5096,7 +6443,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunResponse"][];
+                    "application/json": components["schemas"]["Page_RunResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -5144,7 +6491,9 @@ export interface operations {
     submit_api_v1_assessments__assessment_id__submit_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5179,7 +6528,9 @@ export interface operations {
     start_review_api_v1_assessments__assessment_id__start_review_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5214,7 +6565,9 @@ export interface operations {
     return_for_editing_api_v1_assessments__assessment_id__return_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5249,7 +6602,9 @@ export interface operations {
     approve_api_v1_assessments__assessment_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5284,7 +6639,9 @@ export interface operations {
     lock_api_v1_assessments__assessment_id__lock_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5319,7 +6676,9 @@ export interface operations {
     publish_api_v1_assessments__assessment_id__publish_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5354,7 +6713,9 @@ export interface operations {
     correct_api_v1_assessments__assessment_id__correct_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 assessment_id: string;
             };
@@ -5389,7 +6750,9 @@ export interface operations {
     request_report_cards_api_v1_documents_report_cards_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5424,7 +6787,9 @@ export interface operations {
     request_transcript_api_v1_documents_transcripts_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5458,7 +6823,11 @@ export interface operations {
     };
     list_assessment_documents_api_v1_documents_assessment__assessment_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path: {
                 assessment_id: string;
@@ -5473,7 +6842,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentListItem"][];
+                    "application/json": components["schemas"]["Page_DocumentListItem_"];
                 };
             };
             /** @description Validation Error */
@@ -5521,7 +6890,9 @@ export interface operations {
     register_device_api_v1_sync_devices_register_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5553,7 +6924,11 @@ export interface operations {
     };
     list_devices_api_v1_sync_devices_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page_size?: number | null;
+                cursor?: string | null;
+                before?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5566,7 +6941,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceListItem"][];
+                    "application/json": components["schemas"]["Page_DeviceListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5574,7 +6958,79 @@ export interface operations {
     revoke_device_api_v1_sync_devices__device_id__revoke_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_device_api_v1_sync_devices__device_id__approve_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reregister_device_api_v1_sync_devices__device_id__re_register_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
             path: {
                 device_id: string;
             };

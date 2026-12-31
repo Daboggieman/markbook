@@ -20,6 +20,8 @@ from app.access.dependency import get_actor_db, require, require_with_scope
 from app.access.service import Actor
 from app.assessment import schemas
 from app.assessment.service import AssessmentService
+from app.platform.idempotency import idempotent_response, require_idempotency_key
+from app.platform.pagination import Page, parse_cursor_pair, validate_page_size
 
 router = APIRouter(tags=["assessment"])
 
@@ -44,6 +46,7 @@ async def list_templates(
 )
 async def create_template(
     body: schemas.AssessmentTemplateCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AssessmentTemplateResponse:
@@ -76,6 +79,7 @@ async def list_template_versions(
 async def create_template_version(
     template_id: UUID,
     body: schemas.TemplateVersionCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TemplateVersionResponse:
@@ -94,6 +98,7 @@ async def create_template_version(
 )
 async def activate_template_version(
     version_id: UUID,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.TemplateVersionResponse:
@@ -112,41 +117,58 @@ async def activate_template_version(
 @router.post("/assessments", response_model=schemas.AssessmentResponse, status_code=201)
 async def create_assessment(
     body: schemas.AssessmentCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session=Depends(get_actor_db),
 ) -> schemas.AssessmentResponse:
-    """One result set per (term, class, section, subject); the template
-    version must be active."""
+    """One result set per (term, class, section, subject); a chosen template
+    version must be active, but choosing one is optional (owner brief)."""
     service = AssessmentService(session)
     row = await service.create_assessment(actor.school_id, body)
     await session.commit()
     return schemas.AssessmentResponse.model_validate(row)
 
 
-@router.get("/assessments", response_model=list[schemas.AssessmentResponse])
+@router.get("/assessments", response_model=Page[schemas.AssessmentResponse])
 async def list_assessments(
     auth: tuple[Actor, str] = Depends(require_with_scope("assessments.view")),
     session=Depends(get_actor_db),
+    session_id: UUID | None = Query(default=None),
     term_id: UUID | None = Query(default=None),
     class_id: UUID | None = Query(default=None),
     subject_id: UUID | None = Query(default=None),
     workflow_state: str | None = Query(default=None),
-) -> list[schemas.AssessmentResponse]:
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.AssessmentResponse]:
     """Scope-filtered (spec §7.2): 'assigned' callers see only assessments
     covered by their teacher assignments. `workflow_state` is the review
-    queue's filter (Phase 6 — reviewers list submitted/under_review)."""
+    queue's filter (Phase 6 — reviewers list submitted/under_review).
+    Newest first, keyset-paginated."""
     actor, scope = auth
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = AssessmentService(session)
-    rows = await service.list_assessments(
+    rows, total, returned, next_cursor, prev_cursor = await service.list_assessments(
         actor.school_id,
         scope=scope,
         actor=actor,
+        session_id=session_id,
         term_id=term_id,
         class_id=class_id,
         subject_id=subject_id,
         workflow_state=workflow_state,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
     )
-    return [schemas.AssessmentResponse.model_validate(r) for r in rows]
+    return Page[schemas.AssessmentResponse](
+        items=[schemas.AssessmentResponse.model_validate(r) for r in rows],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.get("/assessments/{assessment_id}/sheet", response_model=schemas.ScoreSheetResponse)
@@ -159,6 +181,19 @@ async def get_score_sheet(
     term/class/section/subject) merged with any entered scores."""
     service = AssessmentService(session)
     return await service.get_sheet(actor.school_id, assessment_id)
+
+
+@router.delete("/assessments/{assessment_id}", status_code=204)
+async def delete_assessment(
+    assessment_id: UUID,
+    actor: Actor = Depends(require("assessments.manage")),
+    session=Depends(get_actor_db),
+) -> None:
+    """Guarded delete (G2): 409 while scores/results history exists.
+    `assessments.manage` is the gate — deleting an assessment is an admin act."""
+    service = AssessmentService(session)
+    await service.delete_assessment(actor.school_id, assessment_id)
+    await session.commit()
 
 
 # ---- scores ------------------------------------------------------------------------
@@ -194,21 +229,32 @@ async def batch_upsert_scores(
 async def import_scores(
     assessment_id: UUID,
     body: schemas.ImportScoresRequest,
+    key: str = Depends(require_idempotency_key),
     auth: tuple[Actor, str] = Depends(require_with_scope("scores.enter")),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
     """Queue a bulk import (202 — long operation, spec §8). The job applies
     valid rows and reports invalid ones per row number at GET /jobs/{job_id}.
-    The Arq trigger is best-effort after the durable jobs row commits."""
+    The Arq trigger is best-effort after the durable jobs row commits.
+
+    Idempotent: a retry with the same key and body returns the stored 202
+    (the original job) instead of enqueueing a second run."""
     actor, scope = auth
-    service = AssessmentService(session)
-    job = await service.enqueue_import(actor.school_id, assessment_id, body.csv, actor, scope=scope)
-    await session.commit()
 
-    from app.platform.job_queue import enqueue_job
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = AssessmentService(session)
+        job = await service.enqueue_import(
+            actor.school_id, assessment_id, body.csv, actor, scope=scope
+        )
+        await session.commit()
 
-    await enqueue_job(job.id, "import_scores")
-    return {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "import_scores")
+        return 202, {"job_id": str(job.id), "status_url": f"/api/v1/jobs/{job.id}"}
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.get("/scores/{score_id}/history", response_model=list[schemas.ScoreChangeResponse])

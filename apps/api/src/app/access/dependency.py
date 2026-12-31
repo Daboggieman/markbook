@@ -129,11 +129,16 @@ def require(
     async def dependency(request: Request) -> Actor:
         actor = await _authenticate(request)
 
-        # The smaller SENSITIVE budget on top of the global default (Phase 8).
-        await check_user_rate_limit(
-            user_id=str(actor.user_id),
-            sensitive=permission in SENSITIVE_PERMISSIONS,
-        )
+        # The smaller SENSITIVE budget on top of the global default (Phase 8):
+        # `_authenticate` already counted this request against the default
+        # bucket, so only a sensitive permission stacks a second, smaller
+        # budget here — a non-sensitive route must NOT draw the default bucket
+        # twice (that would silently halve the configured user_rate_limit).
+        if permission in SENSITIVE_PERMISSIONS:
+            await check_user_rate_limit(
+                user_id=str(actor.user_id),
+                sensitive=True,
+            )
 
         maker = get_sessionmaker()
         async with maker() as session:
@@ -182,6 +187,39 @@ async def _authenticate(request: Request) -> Actor:
         token_version=int(claims["token_version"]),
         session_id=UUID(claims["session_id"]),
     )
+
+
+def require_any(
+    *permissions: str,
+) -> Callable[[Request], Awaitable[Actor]]:
+    """As require(), but grants ANY of the permissions (OR semantics).
+
+    Used where the same action used to demand one coarse code and a finer
+    code is now also intended to allow it — e.g. creating an enrolment used
+    to be `academic.manage` only; a Registrar holding the dedicated
+    `enrolments.create` should pass without the academic-management bundle.
+    The check is scope-agnostic (these are school-scope codes); a caller that
+    needs resource-level scoping should use `require` per permission instead.
+    """
+
+    async def dependency(request: Request) -> Actor:
+        actor = await _authenticate(request)
+        maker = get_sessionmaker()
+        async with maker() as session:
+            async with session.begin():
+                await set_tenant_context(session, str(actor.school_id))
+                grants = await _load_grants(session, actor.user_id)
+        codes = {code for code, _scope in grants}
+        granted = [p for p in permissions if p in codes]
+        if not granted:
+            raise ProblemError(
+                PERMISSION_DENIED,
+                f"Missing one of: {', '.join(permissions)}",
+                status=403,
+            )
+        return actor
+
+    return dependency
 
 
 def require_with_scope(

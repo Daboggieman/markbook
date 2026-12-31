@@ -57,6 +57,7 @@ from app.platform.errors import (
 )
 from app.platform.models import Job
 from app.platform.outbox import TOPIC_SCORE_CHANGED, enqueue_outbox_event
+from app.platform.pagination import Cursor
 
 CSV_REQUIRED_COLUMNS = ("subject_enrolment_id", "component_key", "status")
 
@@ -160,17 +161,20 @@ class AssessmentService:
     async def create_assessment(
         self, school_id: UUID, data: schemas.AssessmentCreate
     ) -> Assessment:
-        """One result set per (term, class, section, subject). The template
-        version must be active — a draft has never been approved for use, a
-        retired one is closed."""
+        """One result set per (term, class, section, subject). A template is
+        optional (owner brief 2026-12-27): when one is given it must be an
+        ACTIVE version — a draft has never been approved for use, a retired
+        one is closed. Without a template the assessment is created and the
+        scoresheet stays empty until a template is attached."""
         await self._one_or_404(Term, school_id=school_id, id_=data.term_id, label="Term")
         await self._one_or_404(Class, school_id=school_id, id_=data.class_id, label="Class")
         await self._one_or_404(Subject, school_id=school_id, id_=data.subject_id, label="Subject")
-        version = await self._repo.get_version(school_id, data.template_version_id)
-        if version is None:
-            raise ProblemError(NOT_FOUND, "Template version not found", status=404)
-        if version.status != "active":
-            raise ProblemError(VALIDATION_ERROR, "Template version is not active")
+        if data.template_version_id is not None:
+            version = await self._repo.get_version(school_id, data.template_version_id)
+            if version is None:
+                raise ProblemError(NOT_FOUND, "Template version not found", status=404)
+            if version.status != "active":
+                raise ProblemError(VALIDATION_ERROR, "Template version is not active")
         existing = await self._repo.get_assessment_by_natural_key(
             school_id,
             term_id=data.term_id,
@@ -203,37 +207,66 @@ class AssessmentService:
             Assessment, school_id=school_id, id_=assessment_id, label="Assessment"
         )
 
+    async def delete_assessment(self, school_id: UUID, assessment_id: UUID) -> None:
+        """Guarded delete (G2): refuses (409) while scores, approval records,
+        published documents or result-processing runs reference the assessment —
+        a delete must never silently destroy grading/results history."""
+        assessment = await self.get_assessment(school_id, assessment_id)
+        if await self._repo.count_assessment_attachments(school_id, assessment_id) > 0:
+            raise ProblemError(
+                CONFLICT,
+                "Assessment in use — it has scores or results history",
+                status=409,
+            )
+        await self._repo.delete_assessment(assessment)
+
     async def list_assessments(
         self,
         school_id: UUID,
         *,
         scope: str,
         actor: Actor,
+        session_id: UUID | None = None,
         term_id: UUID | None = None,
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
         workflow_state: str | None = None,
-    ) -> list[Assessment]:
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Assessment], int, int, str | None, str | None]:
         """`school` scope lists everything; `assigned` narrows to the actor's
         teacher assignments (spec §7.2); `own` makes no sense for assessments
-        and is denied."""
+        and is denied.
+
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor).
+        """
         if scope == "assigned":
             return await self._repo.list_assessments(
                 school_id,
+                session_id=session_id,
                 term_id=term_id,
                 class_id=class_id,
                 subject_id=subject_id,
                 workflow_state=workflow_state,
                 teacher_user_id=actor.user_id,
+                page_size=page_size,
+                cursor=cursor,
+                backward=backward,
             )
         if scope != "school":
             raise ProblemError(PERMISSION_DENIED, "assessments.view requires school or assigned")
         return await self._repo.list_assessments(
             school_id,
+            session_id=session_id,
             term_id=term_id,
             class_id=class_id,
             subject_id=subject_id,
             workflow_state=workflow_state,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
         )
 
     # ---- score sheet -----------------------------------------------------------
@@ -245,22 +278,28 @@ class AssessmentService:
         term = await self._one_or_404(
             Term, school_id=school_id, id_=assessment.term_id, label="Term"
         )
-        version = await self._repo.get_version(school_id, assessment.template_version_id)
-        if version is None:
-            raise ProblemError(NOT_FOUND, "Template version not found", status=404)
-        definition = schemas.TemplateDefinition.model_validate(version.definition)
-
-        roster = await self._repo.list_sheet_rows(
-            school_id,
-            session_id=term.session_id,
-            class_id=assessment.class_id,
-            section_id=assessment.section_id,
-            subject_id=assessment.subject_id,
-        )
+        if assessment.template_version_id is None:
+            # No template attached yet (owner brief 2026-12-27): an empty
+            # grid until one is chosen; rows stay empty below.
+            roster = []
+            definition = None
+        else:
+            version = await self._repo.get_version(school_id, assessment.template_version_id)
+            if version is None:
+                raise ProblemError(NOT_FOUND, "Template version not found", status=404)
+            definition = schemas.TemplateDefinition.model_validate(version.definition)
+            roster = await self._repo.list_sheet_rows(
+                school_id,
+                session_id=term.session_id,
+                class_id=assessment.class_id,
+                section_id=assessment.section_id,
+                subject_id=assessment.subject_id,
+            )
         existing = {
             (score.subject_enrolment_id, score.component_key): score
             for score in await self._repo.list_scores(school_id, assessment.id)
         }
+        component_keys = definition.component_keys() if definition is not None else set()
         rows = [
             schemas.SheetRow(
                 subject_enrolment_id=se_id,
@@ -271,7 +310,7 @@ class AssessmentService:
                     key: schemas.ScoreCell.model_validate(score)
                     for key, score in (
                         (ck, existing[(se_id, ck)])
-                        for ck in definition.component_keys()
+                        for ck in component_keys
                         if (se_id, ck) in existing
                     )
                 },
@@ -281,7 +320,7 @@ class AssessmentService:
         return schemas.ScoreSheetResponse(
             assessment_id=assessment.id,
             workflow_state=assessment.workflow_state,
-            components=definition.components,
+            components=definition.components if definition is not None else [],
             rows=rows,
         )
 
@@ -359,14 +398,25 @@ class AssessmentService:
         (spec §11: offline is limited to entering CA scores, so nothing else
         is ever cached)."""
         from app.assessment.models import EDITABLE_STATES
+        from app.platform.config import get_settings
+        from app.platform.pagination import decode_cursor
 
         out: list[Assessment] = []
+        page_size = get_settings().max_page_size
         for state in sorted(EDITABLE_STATES):
-            out.extend(
-                await self._repo.list_assessments(
-                    actor.school_id, workflow_state=state, teacher_user_id=actor.user_id
+            cursor: Cursor | None = None
+            while True:
+                rows, _total, _returned, next_cursor, _prev = await self._repo.list_assessments(
+                    actor.school_id,
+                    workflow_state=state,
+                    teacher_user_id=actor.user_id,
+                    page_size=page_size,
+                    cursor=cursor,
                 )
-            )
+                out.extend(rows)
+                if next_cursor is None:
+                    break
+                cursor = decode_cursor(next_cursor)
         return out
 
     async def _editable_assessment(self, school_id: UUID, assessment_id: UUID) -> Assessment:
@@ -473,6 +523,11 @@ class AssessmentService:
         `"code": VERSION_CONFLICT` so the web path can answer 409 when
         staleness, not validation, is the only problem.
         """
+        if assessment.template_version_id is None:
+            raise ProblemError(
+                VALIDATION_ERROR,
+                "Attach a template to this assessment before entering or importing scores",
+            )
         version = await self._repo.get_version(school_id, assessment.template_version_id)
         if version is None:
             raise ProblemError(NOT_FOUND, "Template version not found", status=404)

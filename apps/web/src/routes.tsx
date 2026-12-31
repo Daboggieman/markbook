@@ -7,8 +7,10 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { RolesPage } from "./pages/RolesPage";
 import { ScoreSheetPage } from "./pages/ScoreSheetPage";
 import { ShellPage } from "./pages/ShellPage";
+import { StudentDetailPage } from "./pages/StudentDetailPage";
 import { StudentsPage } from "./pages/StudentsPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -36,9 +38,11 @@ export function AppRoutes() {
           <Route index element={<DashboardPage />} />
           <Route path="academic" element={<AcademicPage />} />
           <Route path="students" element={<StudentsPage />} />
+          <Route path="students/:studentId" element={<StudentDetailPage />} />
           <Route path="assessments" element={<AssessmentsPage />} />
           <Route path="assessments/:assessmentId/sheet" element={<ScoreSheetPage />} />
           <Route path="users" element={<UsersPage />} />
+          <Route path="roles" element={<RolesPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="devices" element={<DevicesPage />} />
         </Route>

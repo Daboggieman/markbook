@@ -7,10 +7,27 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent, type ReactNode } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { hasPermission, useAuth } from "../auth/AuthContext";
-import { DataTable, Empty, ErrorBanner, Field, Loading, Panel } from "../components/ui";
+import {
+  DataTable,
+  Empty,
+  ErrorBanner,
+  Field,
+  Loading,
+  Panel,
+  Pager,
+} from "../components/ui";
+import { RowMenu } from "../components/RowMenu";
+import {
+  BulkBar,
+  runEach,
+  SelectAllCheckbox,
+  SelectRowCheckbox,
+  useRowSelection,
+} from "../components/selection";
+import { usePagedQuery } from "../hooks/usePagedQuery";
 import { unwrap, useApiQuery } from "../hooks/useApiQuery";
 
 type Session = components["schemas"]["AcademicSessionResponse"];
@@ -76,7 +93,10 @@ interface Reference {
 }
 
 /** One fetcher for every lookup list the create form and filters need. */
-function useReference(sessionId: string, classId: string): { ref: Reference | null; error: string | null } {
+function useReference(
+  sessionId: string,
+  classId: string,
+): { ref: Reference | null; error: string | null } {
   const q = useApiQuery(async () => {
     const [sessions, classes, subjects, templates] = await Promise.all([
       unwrap(api.GET("/api/v1/academic-sessions", {})),
@@ -85,10 +105,18 @@ function useReference(sessionId: string, classId: string): { ref: Reference | nu
       unwrap(api.GET("/api/v1/assessment-templates", {})),
     ]);
     const terms = sessionId
-      ? await unwrap(api.GET("/api/v1/terms", { params: { query: { session_id: sessionId } } }))
+      ? await unwrap(
+          api.GET("/api/v1/terms", {
+            params: { query: { session_id: sessionId } },
+          }),
+        )
       : [];
     const sections = classId
-      ? await unwrap(api.GET("/api/v1/sections", { params: { query: { class_id: classId } } }))
+      ? await unwrap(
+          api.GET("/api/v1/sections", {
+            params: { query: { class_id: classId } },
+          }),
+        )
       : [];
     const versions = (
       await Promise.all(
@@ -100,7 +128,10 @@ function useReference(sessionId: string, classId: string): { ref: Reference | nu
           );
           return vs
             .filter((v: Version) => v.status === "active")
-            .map((v: Version) => ({ id: v.id, label: `${t.name} v${v.version_no}` }));
+            .map((v: Version) => ({
+              id: v.id,
+              label: `${t.name} v${v.version_no}`,
+            }));
         }),
       )
     ).flat();
@@ -109,11 +140,21 @@ function useReference(sessionId: string, classId: string): { ref: Reference | nu
   return { ref: q.data, error: q.error };
 }
 
-function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference | null; canManage: boolean; onCreated: () => void }) {
+function CreateAssessmentPanel({
+  canManage,
+  onCreated,
+}: {
+  canManage: boolean;
+  onCreated: () => void;
+}) {
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
+  // Own reference data driven by THIS form's selections (not the page
+  // filter's): choosing a session here must load that session's terms and
+  // choosing a class must load its sections (round-1 fix).
+  const { ref, error } = useReference(sessionId, classId);
   if (!canManage) return null;
-  if (!ref_) return <Loading label="Loading reference data…" />;
+  if (!ref) return <Loading label="Loading reference data…" />;
   return (
     <Panel title="Create assessment">
       <CreateForm
@@ -121,24 +162,32 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
         submitLabel="Create"
         onSubmit={async (f) => {
           const section = String(f.get("section_id") || "");
+          const template = String(f.get("template_version_id") || "");
           await unwrap(
             api.POST("/api/v1/assessments", {
+              params: { header: { "Idempotency-Key": newIdempotencyKey() } },
               body: {
                 term_id: String(f.get("term_id") || ""),
                 class_id: String(f.get("class_id") || ""),
                 subject_id: String(f.get("subject_id") || ""),
-                template_version_id: String(f.get("template_version_id") || ""),
                 ...(section ? { section_id: section } : {}),
+                // Template is optional (owner brief 2026-12-27).
+                ...(template ? { template_version_id: template } : {}),
               },
             }),
           );
           onCreated();
         }}
       >
+        {error && <ErrorBanner message={error} />}
         <Field label="Session">
-          <select value={sessionId} onChange={(e) => setSessionId(e.target.value)} required>
+          <select
+            value={sessionId}
+            onChange={(e) => setSessionId(e.target.value)}
+            required
+          >
             <option value="">—</option>
-            {ref_.sessions.map((s) => (
+            {ref.sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -148,7 +197,7 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
         <Field label="Term">
           <select name="term_id" required defaultValue="">
             <option value="">—</option>
-            {ref_.terms.map((t) => (
+            {ref.terms.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
@@ -156,9 +205,14 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
           </select>
         </Field>
         <Field label="Class">
-          <select value={classId} onChange={(e) => setClassId(e.target.value)} required>
+          <select
+            name="class_id"
+            value={classId}
+            onChange={(e) => setClassId(e.target.value)}
+            required
+          >
             <option value="">—</option>
-            {ref_.classes.map((c) => (
+            {ref.classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
               </option>
@@ -168,7 +222,7 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
         <Field label="Section (optional)">
           <select name="section_id" defaultValue="">
             <option value="">—</option>
-            {ref_.sections.map((s) => (
+            {ref.sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
@@ -178,7 +232,7 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
         <Field label="Subject">
           <select name="subject_id" required defaultValue="">
             <option value="">—</option>
-            {ref_.subjects.map((s) => (
+            {ref.subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
                 {s.code ? ` (${s.code})` : ""}
@@ -186,10 +240,10 @@ function CreateAssessmentPanel({ ref_, canManage, onCreated }: { ref_: Reference
             ))}
           </select>
         </Field>
-        <Field label="Template version (active only)">
-          <select name="template_version_id" required defaultValue="">
+        <Field label="Template version (active; optional)">
+          <select name="template_version_id" defaultValue="">
             <option value="">—</option>
-            {ref_.versions.map((v) => (
+            {ref.versions.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.label}
               </option>
@@ -207,26 +261,45 @@ function AssessmentsPageInner() {
   const [sessionId, setSessionId] = useState("");
   const [classId, setClassId] = useState("");
   const [subjectId, setSubjectId] = useState("");
-  const [state, setState] = useState("");
+  // Prefill from ?state=... — dashboard "things to review" links land on the
+  // right workflow filter. Read at mount, no router dependency.
+  const [state, setState] = useState(
+    () => new URLSearchParams(window.location.search).get("state") ?? "",
+  );
+  const [rowError, setRowError] = useState<string | null>(null);
   const { ref, error: refError } = useReference(sessionId, classId);
-  const listQ = useApiQuery(() => {
-    const query: Record<string, string> = {};
-    if (classId) query.class_id = classId;
-    if (subjectId) query.subject_id = subjectId;
-    if (state) query.workflow_state = state;
-    return unwrap(api.GET("/api/v1/assessments", { params: { query } }));
-  }, [classId, subjectId, state]);
-  const termName = (id: string): string => ref?.terms.find((t) => t.id === id)?.name ?? id.slice(0, 8);
-  const className = (id: string): string => ref?.classes.find((c) => c.id === id)?.name ?? id.slice(0, 8);
-  const subjectName = (id: string): string => ref?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  const listQ = usePagedQuery(
+    (pageSize, cursor, before) => {
+      const query = {
+        ...(sessionId ? { session_id: sessionId } : {}),
+        ...(classId ? { class_id: classId } : {}),
+        ...(subjectId ? { subject_id: subjectId } : {}),
+        ...(state ? { workflow_state: state } : {}),
+        ...(before ? { before } : cursor ? { cursor } : {}),
+        page_size: pageSize,
+      };
+      return unwrap(api.GET("/api/v1/assessments", { params: { query } }));
+    },
+    [sessionId, classId, subjectId, state],
+  );
+  const termName = (id: string): string =>
+    ref?.terms.find((t) => t.id === id)?.name ?? id.slice(0, 8);
+  const className = (id: string): string =>
+    ref?.classes.find((c) => c.id === id)?.name ?? id.slice(0, 8);
+  const subjectName = (id: string): string =>
+    ref?.subjects.find((s) => s.id === id)?.name ?? id.slice(0, 8);
+  const sel = useRowSelection(listQ.page.items);
   return (
     <section>
       <h2>Assessments</h2>
-      <CreateAssessmentPanel ref_={ref} canManage={canManage} onCreated={listQ.reload} />
+      <CreateAssessmentPanel canManage={canManage} onCreated={listQ.reload} />
       <Panel title="All assessments">
         <div className="inline-form">
           <Field label="Session">
-            <select value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+            <select
+              value={sessionId}
+              onChange={(e) => setSessionId(e.target.value)}
+            >
               <option value="">all</option>
               {(ref?.sessions ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
@@ -236,7 +309,10 @@ function AssessmentsPageInner() {
             </select>
           </Field>
           <Field label="Class">
-            <select value={classId} onChange={(e) => setClassId(e.target.value)}>
+            <select
+              value={classId}
+              onChange={(e) => setClassId(e.target.value)}
+            >
               <option value="">all</option>
               {(ref?.classes ?? []).map((c) => (
                 <option key={c.id} value={c.id}>
@@ -246,7 +322,10 @@ function AssessmentsPageInner() {
             </select>
           </Field>
           <Field label="Subject">
-            <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
+            <select
+              value={subjectId}
+              onChange={(e) => setSubjectId(e.target.value)}
+            >
               <option value="">all</option>
               {(ref?.subjects ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
@@ -258,43 +337,146 @@ function AssessmentsPageInner() {
           <Field label="Workflow state">
             <select value={state} onChange={(e) => setState(e.target.value)}>
               <option value="">all</option>
-              {["draft", "returned", "submitted", "under_review", "approved", "locked", "published"].map(
-                (s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ),
-              )}
+              {[
+                "draft",
+                "returned",
+                "submitted",
+                "under_review",
+                "approved",
+                "locked",
+                "published",
+              ].map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
             </select>
           </Field>
         </div>
         {refError && <ErrorBanner message={refError} />}
         {listQ.loading && <Loading />}
         {listQ.error && <ErrorBanner message={listQ.error} />}
-        {listQ.data && listQ.data.length === 0 && <Empty label="No assessments yet." />}
-        {listQ.data && listQ.data.length > 0 && (
-          <DataTable headers={["Subject", "Term", "Class", "Workflow state", ""]}>
-            {listQ.data.map((a: Assessment) => (
-              <tr key={a.id}>
-                <td>{subjectName(a.subject_id)}</td>
-                <td>{termName(a.term_id)}</td>
-                <td>{className(a.class_id)}</td>
-                <td>
-                  <span className={`state-badge state-${a.workflow_state}`}>{a.workflow_state}</span>
-                </td>
-                <td>
-                  <a href={`/assessments/${a.id}/sheet`}>
-                    {a.workflow_state === "draft" || a.workflow_state === "returned"
-                      ? "Enter scores"
-                      : a.workflow_state === "submitted" || a.workflow_state === "under_review"
-                        ? "Review"
-                        : "Open"}
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </DataTable>
+        {listQ.page.items.length === 0 && !listQ.loading && (
+          <Empty label="No assessments yet." />
         )}
+        {listQ.page.items.length > 0 && (
+          <>
+            <BulkBar
+              ids={[...sel.selected]}
+              onClear={sel.clear}
+              actions={
+                canManage
+                  ? [
+                      {
+                        label: "Delete selected",
+                        danger: true,
+                        confirm: `Delete ${[...sel.selected].length} assessment(s)? Scores and review history are erased with them.`,
+                        run: (ids) =>
+                          runEach(
+                            (id) =>
+                              api.DELETE(
+                                "/api/v1/assessments/{assessment_id}",
+                                {
+                                  params: { path: { assessment_id: id } },
+                                },
+                              ),
+                            ids,
+                          ).then(() => listQ.reload()),
+                      },
+                    ]
+                  : []
+              }
+            />
+            <DataTable
+              headers={[
+                <SelectAllCheckbox
+                  key="sel"
+                  allSelected={sel.allSelected}
+                  onToggle={sel.toggleAll}
+                />,
+                "Subject",
+                "Term",
+                "Class",
+                "Workflow state",
+                "",
+              ]}
+            >
+              {listQ.page.items.map((a: Assessment) => (
+                <tr key={a.id}>
+                  <td>
+                    <SelectRowCheckbox
+                      id={a.id}
+                      checked={sel.selected.has(a.id)}
+                      onToggle={() => sel.toggle(a.id)}
+                      label={`Select ${subjectName(a.subject_id)}`}
+                    />
+                  </td>
+                  <td>{subjectName(a.subject_id)}</td>
+                  <td>{termName(a.term_id)}</td>
+                  <td>{className(a.class_id)}</td>
+                  <td>
+                    <span className={`state-badge state-${a.workflow_state}`}>
+                      {a.workflow_state}
+                    </span>
+                  </td>
+                  <td className="row-actions">
+                    <a href={`/assessments/${a.id}/sheet`}>
+                      {a.workflow_state === "draft" ||
+                      a.workflow_state === "returned"
+                        ? "Enter scores"
+                        : a.workflow_state === "submitted" ||
+                            a.workflow_state === "under_review"
+                          ? "Review"
+                          : "Open"}
+                    </a>
+                    {canManage && (
+                      <RowMenu
+                        label="Assessment actions"
+                        items={[
+                          {
+                            label: "Delete assessment",
+                            danger: true,
+                            onSelect: () => {
+                              if (
+                                !window.confirm(
+                                  `Delete this ${a.workflow_state} assessment? ` +
+                                    "Scores and review history are erased with it.",
+                                )
+                              ) {
+                                return;
+                              }
+                              setRowError(null);
+                              api
+                                .DELETE("/api/v1/assessments/{assessment_id}", {
+                                  params: {
+                                    path: { assessment_id: a.id },
+                                  },
+                                })
+                                .then(() => listQ.reload())
+                                .catch((err: unknown) =>
+                                  setRowError(problemMessage(err)),
+                                );
+                            },
+                          },
+                        ]}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </DataTable>
+            <Pager
+              canPrev={listQ.canPrev}
+              canNext={listQ.canNext}
+              onPrev={listQ.prev}
+              onNext={listQ.next}
+              range={listQ.rangeText}
+              pageSize={listQ.pageSize}
+              onPageSize={listQ.setPageSize}
+            />
+          </>
+        )}
+        {rowError && <ErrorBanner message={rowError} />}
       </Panel>
     </section>
   );

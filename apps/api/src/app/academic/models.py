@@ -77,7 +77,9 @@ class Term(Base):
 
 
 class EducationalLevel(Base):
-    """Nursery, Primary, JSS, SS — seeded per school (migration 0003)."""
+    """Nursery, Primary, JSS, SS — free create/edit/delete (owner decision,
+    2026-12-22); seeded ones may be renamed too. Delete is blocked while any
+    class references the level."""
 
     __tablename__ = "educational_levels"
 
@@ -90,6 +92,12 @@ class EducationalLevel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        onupdate=lambda: datetime.now(UTC),
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
 class Class(Base):
@@ -140,7 +148,10 @@ class Subject(Base):
 
 
 class ClassSubject(Base):
-    """Which subjects a class offers. subject_enrolments hang off this."""
+    """Which subjects a class offers, scoped by section (owner decision
+    2026-12-22): `section_id IS NULL` = offered to the whole class, a set
+    section_id = offered to that section only. subject_enrolments hang off
+    this, so the offered set is frozen at enrolment time."""
 
     __tablename__ = "class_subjects"
 
@@ -154,6 +165,7 @@ class ClassSubject(Base):
     subject_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("subjects.id", ondelete="CASCADE"), nullable=False
     )
+    section_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     is_optional: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(UTC)

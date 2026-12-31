@@ -428,6 +428,44 @@ pagination, db) — and found + fixed three more:
    app role (created before the §5 ops-role migration rule) — `upgrade_dev`
    would keep failing on 0008 as `markbook_ops`. Ownership was transferred
    to ops so migrations run as the documented role.
+10. **`students.version` never advanced on update/archive** (people service,
+   2026-12-18). The model's `version` defaulted to 1 at INSERT but neither
+   update nor archive ever bumped it, so the documented optimistic-
+   concurrency 409 could never fire — a stale write silently overwrote a
+   newer one (lost update). Fixed: update/archive now read through
+   `SELECT ... FOR UPDATE` and increment `version` on every write,
+   mirroring the assessment `lock_assessment_for_scores` pattern. Pinned by
+   `tests/api/test_people_api.py` (update asserts `version == 2`).
+11. **Unhandled 500 on scoped/class-filtered student listing**
+   (people service, 2026-12-18). `list_students` with `scope=assigned` or a
+   `class_id` filter but no `session_id` raised an unhandled
+   `ValueError` → 500. Fixed: a clean 422 `VALIDATION_ERROR` guard at the
+   top of the service. Pinned by `tests/api/test_people_api.py`.
+
+**A third pass (2026-12-18/19)** closed the HTTP coverage gap on the
+lowest-covered routers — the one place the app's own integration gate and
+the workflow suite both skipped — with three new direct-HTTP suites, all on
+the established `tests/api` pattern (testcontainer + alembic head + raw-SQL
+seed + ASGITransport):
+- `tests/api/test_people_api.py` — 11 tests: student CRUD (create/get/
+  duplicate-block + `allow_duplicate`, check-duplicates 0.6 threshold,
+  list name-ordered + filtered, update requires matching version, archive
+  stamps `archived_at`), guardian links (incl. 404s), and scope (teacher
+  denied create; assigned-scope roster narrows to `form`-role whole-class
+  assignments; assigned-without-session → 422).
+- `tests/api/test_academic_api.py` — 13 tests: sessions/terms (list/create,
+  `is_current` clearing, duplicate → 409), structure (levels, classes,
+  sections, subjects, class-subjects), enrolments (one live enrolment per
+  session → 409; new-session enrolment mints subject enrolments), teacher
+  assignments (create + list), promotion (all three decision branches:
+  promote/repeat/graduate; `from==to` and duplicate-decision both → 409
+  `INVALID_STATE_TRANSITION`), and RBAC (teacher denied structure writes).
+- `tests/api/test_identity_api.py` — 7 tests: profile + user listing
+  (ordered by email), user create (+ duplicate → 409, super-admin create
+  without `roles.manage` → 403), status patch (suspend; deactivating the
+  last active Super Admin → 409), MFA setup + TOTP verify round-trip (pyotp
+  over the returned secret, wrong code → false), logout stamps the session
+  revoked; teacher without user grants → 403.
 
 Measured on 2026-12-18 after the fixes: **API suite 283 passed** (exit 0;
 includes the 4 refresh-reuse, 1 academic-guard and 3 render tests),
@@ -437,6 +475,72 @@ includes the 4 refresh-reuse, 1 academic-guard and 3 render tests),
 login's 500 from the missing `previous_refresh_token_hash` column is gone;
 the walk re-confirms grid entry → submit → review → approve/lock with
 step-up → publish with MFA → correction→v2 superseding documents).
+
+**Re-measured 2026-12-19 after the third pass: full API suite 314 passed**
+(exit 0; the 24 new HTTP tests sit inside `tests/api` on the same container
+as the rest), ruff (lint + format) clean, mypy clean (85 files in `src/app`;
+the three new suites type-check clean), and line coverage of `src/app`
+raised **80% → 82%** with the three lowest
+routers climbing: `identity/router` 41→59%, `people/router` 44→76%,
+`academic/router` 40→71%. Still lowest, and still thin: `platform/
+idempotency` 41%, `documents/storage` 48%, `platform/logging` 53% (each is
+exercised only indirectly today — idempotency via the grading/import
+paths, storage via render+jobs, logging via middleware).
+
+**A fourth pass (2026-12-19 overnight) targeted those three still-thin
+modules directly and surfaced ONE genuine decision, left to the owner:
+Option **A** (require the Idempotency-Key on every create/transition POST),
+**B** (optional key on the four long-ops only), or **C** (constraint-based
+idempotency + delete the dead module).**
+
+**Option A was chosen by the owner and is DONE (2026-12-20).** Spec §8's
+contract — "all POSTs that create or transition accept Idempotency-Key" — is
+now enforced end to end:
+
+- **API** — `require_idempotency_key` is on all **36** create/transition POSTs
+  across the 8 routers (academic 9, access 3, assessment 5, documents 2,
+  grading 3, identity 1, people 4, sync 2, workflow 7). Declared as a Header
+  dependency, FastAPI surfaces it `required: true` in OpenAPI and returns its
+  native 422 `missing` error when an authorized caller omits it. The **4
+  retry-prone 202 long-ops** (`POST /assessments/{id}/process`,
+  `POST /assessments/{id}/scores/import`, `POST /documents/report-cards`,
+  `POST /documents/transcripts`) additionally route through
+  `idempotent_response`: the keyed 202 is stored in Redis for 24 h, identical
+  re-submits replay the stored response (same job id), and a reused key with a
+  different body is rejected 422 — no more double-enqueue on a client retry.
+  **Excluded** (spec §8's escape hatches, durable dedupe already elsewhere):
+  `auth/login|logout|reauth|refresh`, `auth/users/me/mfa/verify`,
+  `students/check-duplicates` (unique constraint dedupes), `sync/push` (durable
+  `sync_operations` dedupe, Phase 7).
+- **Client** — `apps/web/src/api/client.ts` generates a fresh key per POST
+  (`newIdempotencyKey`) and reuses it across the 401-refresh replay (correct
+  dedupe semantics); the 19 web POST call sites pass it explicitly.
+  `packages/api-client/openapi.json` + generated `schema.d.ts` regenerated; a
+  pinned check shows exactly the 36 ops with `Idempotency-Key` required and
+  the 7 exclusions absent. `apps/web/e2e/seed.ts` sends keys on its raw API
+  POSTs. CI breakage gate passes (81 ops checked, no breaking changes).
+- **Tests** — full API suite **360 passed**, web **51 passed** (tsc clean),
+  ruff clean. New: `tests/api/test_idempotency_api.py` (HTTP seam, DB-free),
+  `TestProcessIdempotency` in grading (replay → same job id, same-key-same-body;
+  same-key-different-body → 422; authorized caller without the key → 422) and a
+  `test_create_without_key_is_refused` in academic. The enforcement ordering is
+  worth knowing: on every route **auth runs before the key dependency**, so an
+  unauthenticated/unauthorized caller is rejected 401/403 before the key is
+  ever inspected, and an AUTHORIZED caller omitting the key is refused with
+  FastAPI's native 422. And `platform/logging.scrub()` — the fourth pass's
+  other finding — stays a docstring gap only because every log call site
+  passes machine fields; the committed scrubbed fields are documented at
+  `docs/18-data-export-format.md` (verified 2026-12-20, §20 sweep).
+- **Known edge — concurrent same-key replay, documented, not changed.** The
+  `idempotent_response` dedupe is a read-then-write (`GET`, run handler, `SET`),
+  so two requests arriving with the **same fresh key simultaneously** both miss
+  the initial read, both run the handler, and both enqueue a job — the stored
+  response then names only the last writer's job. Sequential retries (a client's
+  retry-after-timeout, the case §8 exists for) are fully deduped; the gap needs
+  two actors sharing one key in the same instant. Same-shape as the sync replay
+  race (note #6 above): clients generate fresh keys per POST, so a deterministic
+  fix (an in-flight marker through `SET NX`, or a Lua compare-and-set) is left
+  as a deliberate, owner-visible decision rather than slipped in unrecorded.
 
 ---
 

@@ -18,8 +18,9 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.academic.models import Enrolment, TeacherAssignment
-from app.people.models import Guardian, Student, StudentGuardian
+from app.academic.models import Class, Enrolment, TeacherAssignment
+from app.people.models import Guardian, Student, StudentDocument, StudentGuardian
+from app.platform.pagination import Cursor, page_window
 
 
 class PeopleRepository:
@@ -60,9 +61,15 @@ class PeopleRepository:
         status: str | None = None,
         q: str | None = None,
         teacher_user_id: UUID | None = None,
-        limit: int = 50,
-    ) -> list[Student]:
-        """Name-ordered roster.
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Student], int, int, str | None, str | None]:
+        """Name-ordered roster with keyset pagination.
+
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor). `q` matches first/middle/last name or the student's
+        admission number / system (registration) ID, case-insensitively.
 
         `teacher_user_id` narrows to students the teacher is assigned to for
         the session (the `assigned` scope, spec §7.2): the student must have a
@@ -96,11 +103,21 @@ class PeopleRepository:
                 .exists()
             )
         if q:
-            like = f"%{q.lower()}%"
+            needle = f"%{q.lower()}%"
             stmt = stmt.where(
-                func.lower(Student.first_name).like(like)
-                | func.lower(Student.last_name).like(like)
-                | func.lower(Student.admission_no).like(like)
+                func.lower(Student.first_name).like(needle)
+                | func.lower(Student.middle_name).like(needle)
+                | func.lower(Student.last_name).like(needle)
+                | func.lower(Student.admission_no).like(needle)
+                | func.lower(Student.system_id).like(needle)
+                | select(Enrolment.id)
+                .join(Class, Class.id == Enrolment.class_id)
+                .where(
+                    Enrolment.student_id == Student.id,
+                    Enrolment.status == "enrolled",
+                    func.lower(Class.name).like(needle),
+                )
+                .exists()
             )
         if teacher_user_id is not None:
             if session_id is None:
@@ -125,9 +142,17 @@ class PeopleRepository:
                 )
                 .exists()
             )
-        stmt = stmt.order_by(Student.last_name, Student.first_name, Student.id).limit(limit)
-        result = await self._s.execute(stmt)
-        return list(result.scalars().all())
+        name_sort = func.concat(Student.last_name, " ", Student.first_name)
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=name_sort,
+            pk_col=Student.id,
+            sort_value_of=lambda s: f"{s.last_name} {s.first_name}",
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
 
     async def update_student(self, student: Student) -> Student:
         student.version += 1
@@ -142,6 +167,72 @@ class PeopleRepository:
         student.version += 1
         await self._s.flush()
         return student
+
+    async def unarchive_student(self, student: Student) -> Student:
+        """Reverse an archive: back to 'active', clear archived_at (round-1 S2)."""
+        student.status = "active"
+        student.archived_at = None
+        student.version += 1
+        await self._s.flush()
+        return student
+
+    # ---- student documents ---------------------------------------------------
+
+    async def create_student_document(self, doc: StudentDocument) -> StudentDocument:
+        self._s.add(doc)
+        await self._s.flush()
+        return doc
+
+    async def list_student_documents(
+        self, school_id: UUID, student_id: UUID
+    ) -> list[StudentDocument]:
+        result = await self._s.execute(
+            select(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+            )
+            .order_by(StudentDocument.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def get_student_document(
+        self, school_id: UUID, document_id: UUID
+    ) -> StudentDocument | None:
+        result = await self._s.execute(
+            select(StudentDocument).where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.id == document_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def count_student_documents(self, school_id: UUID, student_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+            )
+        )
+        return int(result.scalar_one())
+
+    async def count_student_passports(self, school_id: UUID, student_id: UUID) -> int:
+        result = await self._s.execute(
+            select(func.count())
+            .select_from(StudentDocument)
+            .where(
+                StudentDocument.school_id == school_id,
+                StudentDocument.student_id == student_id,
+                StudentDocument.kind == "passport",
+            )
+        )
+        return int(result.scalar_one())
+
+    async def delete_student_document(self, doc: StudentDocument) -> None:
+        await self._s.delete(doc)
+        await self._s.flush()
 
     async def find_duplicates(
         self,

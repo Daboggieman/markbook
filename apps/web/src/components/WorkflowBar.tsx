@@ -12,7 +12,7 @@
 import type { components } from "@markbook/api-client";
 import { useState, type FormEvent } from "react";
 
-import { api } from "../api/client";
+import { api, newIdempotencyKey } from "../api/client";
 import { problemMessage } from "../api/problem";
 import { reauth, type Profile } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
@@ -54,7 +54,10 @@ export function WorkflowBar({
     try {
       await unwrap(
         api.POST(TRANSITION_PATHS[spec.action], {
-          params: { path: { assessment_id: sheet.assessment_id } },
+          params: {
+            header: { "Idempotency-Key": newIdempotencyKey() },
+            path: { assessment_id: sheet.assessment_id },
+          },
           body: reason ? { reason } : {},
         }),
       );

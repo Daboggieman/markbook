@@ -1,0 +1,52 @@
+{
+ "unit": "fmt_date",
+ "source": "apps/web/src/lib/date.ts",
+ "export": "fmtDate",
+ "symbol": null,
+ "reference": null,
+ "lang": "ts",
+ "lockedAt": "2026-12-22",
+ "git": "7c25760",
+ "relocks": [],
+ "sigInferred": false,
+ "sigNamed": null,
+ "types": {},
+ "sources": [
+  {
+   "id": 1,
+   "class": "self",
+   "cite": "apps/web/src/lib/date.ts as it stood",
+   "at": "2026-12-22",
+   "afterBuild": false
+  }
+ ],
+ "setAside": [],
+ "clock": null,
+ "seams": [],
+ "state": null,
+ "rules": [],
+ "rulesFile": null,
+ "contract": null,
+ "authored": false,
+ "strength": {
+  "at": "2026-12-22",
+  "sourceSha": "4052eb46d4a9725a0e603e8225f49edbd5460346b73215b792b3f1b457a122fd",
+  "caught": 10,
+  "total": 10,
+  "hung": 0,
+  "missed": []
+ },
+ "outside": [],
+ "ports": {},
+ "buildRounds": 0,
+ "verified": null,
+ "points": [],
+ "questions": [],
+ "questionsFor": null,
+ "challenges": [],
+ "audits": [],
+ "accepted": null,
+ "history": [],
+ "from": null,
+ "extra": {}
+}

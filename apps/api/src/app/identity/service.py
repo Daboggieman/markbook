@@ -14,6 +14,8 @@ Rules (spec §7.1):
   - MFA: TOTP, mandatory for Super Admin and privileged roles.
 """
 
+import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -32,6 +34,7 @@ from app.platform.errors import (
     ACCOUNT_LOCKED,
     ACCOUNT_NOT_ACTIVE,
     CONFLICT,
+    DEVICE_NOT_REGISTERED,
     INVALID_CREDENTIALS,
     INVALID_REFRESH,
     MFA_REQUIRED,
@@ -40,6 +43,7 @@ from app.platform.errors import (
     SESSION_EXPIRED,
     ProblemError,
 )
+from app.platform.pagination import Cursor
 
 # Argon2id password hashing (spec §7.1); parameters come from config.
 # Declared AFTER the PasswordContext class: a module-level forward reference
@@ -115,6 +119,8 @@ class IdentityService:
         user_agent: str | None = None,
         device_label: str | None = None,
         device_platform: str | None = None,
+        device_id: str | None = None,
+        device_token: str | None = None,
     ) -> tuple[LoginResponse, Session]:
         """Authenticate and create a session. Raises ProblemError on failure."""
         from app.platform.throttling import check_login_throttle, record_login_failure
@@ -151,6 +157,115 @@ class IdentityService:
 
         await self._repo.reset_failed_logins(user.id)
 
+        # Round-1 D1 — login from registered devices only.
+        #
+        # A device is identified two ways at once (owner decision 2026-12-24):
+        #   * `device_id`  — the stable per-device identity (lookup key, shown
+        #                     truncated in Devices);
+        #   * `device_token` — a server-issued secret the device presents as
+        #                     its credential. Only its SHA-256 is stored.
+        # A registered (non-revoked, non-pending) device with both present AND
+        # matching can sign in. The FIRST login under a school with no active
+        # devices registers its device AND mints its token (the owner's
+        # bootstrap ruling). The school's SUPER ADMIN self-bootstraps too
+        # (owner ruling 2026-12-27): the admin is the approval authority, so a
+        # leftover active device — a sync seed, an E2E device, any other
+        # browser — must never lock the school's own root out of its school.
+        # This closes the bootstrap deadlock where the only approver of a
+        # pending admin browser is the admin, who cannot sign in to approve
+        # it. Any other unknown device is rejected and recorded pending for an
+        # administrator to approve in Devices; the token is minted at that
+        # device's first login after approval. The gate runs after credential
+        # checks (so it never leaks whether an email exists) and before any
+        # session is created (a rejected device gets nothing).
+        identity = (device_id or "").strip() or None
+        token = (device_token or "").strip() or None
+        if identity is None:
+            raise ProblemError(
+                DEVICE_NOT_REGISTERED,
+                "No device identity was sent with this sign-in. Sign in from a registered device.",
+                status=403,
+            )
+
+        known = await self._repo.get_device_by_identity(user.school_id, identity)
+        minted_token: str | None = None
+
+        if known is None:
+            fresh_school = not await self._repo.any_active_device(user.school_id)
+            if fresh_school or user.is_super_admin:
+                # Bootstrap: the first login under a school with no active
+                # devices registers its device and mints its token; a super
+                # admin's unknown browser self-registers the same way even
+                # when other devices exist (owner ruling 2026-12-27).
+                label = "First login device" if fresh_school else "Super admin self-bootstrap"
+                device = await self._repo.create_device(
+                    Device(
+                        user_id=user.id,
+                        school_id=user.school_id,
+                        identity=identity,
+                        platform=device_platform,
+                        label=label,
+                    )
+                )
+                minted_token = await self._mint_device_token(device)
+            else:
+                await self._repo.create_pending_device(user.school_id, user.id, identity)
+                # The login route (tenant_session) rolls back when we raise,
+                # so commit the pending record FIRST — otherwise the rejected
+                # device would never surface in Devices for an administrator
+                # to approve (same pattern as the refresh-reuse
+                # `_revoke_family_and_persist`).
+                await self._s.commit()
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This browser is not yet approved for this school. Have "
+                    "an administrator approve it under Devices, then sign in "
+                    "again.",
+                    status=403,
+                )
+        elif known.revoked_at is not None:
+            raise ProblemError(
+                DEVICE_NOT_REGISTERED,
+                "This device was revoked and can no longer sign in. Have an "
+                "administrator register it again under Devices.",
+                status=403,
+            )
+        elif known.pending_approval:
+            if user.is_super_admin:
+                # A pending device of the school's super admin self-approves
+                # (owner ruling 2026-12-27): the admin is the approver, so a
+                # pending row stuck on an admin who cannot sign in — e.g. a
+                # row recorded before this ruling — is resolved by trusting
+                # the root. Flipped to active and minted like an approved
+                # device's first login.
+                known.pending_approval = False
+                minted_token = await self._mint_device_token(known)
+            else:
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This browser is not yet approved for this school. Have an "
+                    "administrator approve it under Devices, then sign in again.",
+                    status=403,
+                )
+        else:
+            # Active device. First tokenized login (approved, never signed in
+            # with a token yet) mints the token; afterwards the presented
+            # token must match the stored hash.
+            if known.identity_token_hash is None:
+                minted_token = await self._mint_device_token(known)
+            elif token is None or not hmac.compare_digest(
+                hashlib.sha256(token.encode()).digest(), known.identity_token_hash
+            ):
+                raise ProblemError(
+                    DEVICE_NOT_REGISTERED,
+                    "This device is registered, but its sign-in credential is "
+                    "missing or wrong — browser data may have been cleared. "
+                    "Use a device that still has its credential, or have an "
+                    "administrator approve this one again under Devices.",
+                    status=403,
+                )
+            await self._repo.touch_device(known)
+
         refresh_token = generate_refresh_token()
         session = Session(
             id=uuid.uuid4(),
@@ -177,9 +292,20 @@ class IdentityService:
                 user_id=user.id,
                 school_id=school_id,
                 requires_mfa=user.mfa_enabled,
+                device_token=minted_token,
             ),
             session,
         )
+
+    async def _mint_device_token(self, device: Device) -> str:
+        """Issue a fresh device token, storing only its SHA-256.
+
+        The raw token is returned (the client stores it and presents it on
+        later logins) and is never written to the database — the stored hash
+        is what login verifies."""
+        raw = secrets.token_urlsafe(32)
+        await self._repo.store_identity_token_hash(device, hashlib.sha256(raw.encode()).digest())
+        return raw
 
     # ---- refresh ----------------------------------------------------------
 
@@ -311,16 +437,26 @@ class IdentityService:
         email: str,
         username: str,
         password: str,
+        full_name: str | None = None,
+        staff_no: str | None = None,
         is_super_admin: bool = False,
     ) -> User:
         existing = await self._repo.get_user_by_email(school_id, email)
         if existing is not None:
             raise ProblemError(CONFLICT, "A user with this email already exists")
+        if staff_no is not None:
+            duplicate = await self._repo.get_user_by_staff_no(school_id, staff_no)
+            if duplicate is not None:
+                raise ProblemError(
+                    CONFLICT, "Another staff member already has this staff number", status=409
+                )
         user = User(
             id=uuid.uuid4(),
             school_id=school_id,
             email=email,
             username=username,
+            full_name=full_name or None,
+            staff_no=staff_no or None,
             password_hash=_password_context().hash(password),
             is_super_admin=is_super_admin,
         )
@@ -433,8 +569,11 @@ class IdentityService:
         platform: str | None,
     ) -> tuple[Device, str]:
         """A DELIBERATE sync device (distinct from login-session devices):
-        registered by the user for offline work, with a per-device key
-        returned ONCE in this response — the only delivery it ever gets."""
+        registered by the user for offline work. A random per-device key is
+        returned in this response and given to the user once — sync requests
+        today authenticate with the JWT + `x-device-id` (active + owned); the
+        key is not yet verified on the wire (retained for future offline
+        re-authentication)."""
         device_key = secrets.token_bytes(32)
         device = Device(
             id=uuid.uuid4(),
@@ -463,17 +602,88 @@ class IdentityService:
         await self._repo.touch_device(device)
         return device
 
-    async def list_devices(self, *, user_id: uuid.UUID, school_id: uuid.UUID) -> list[Device]:
-        return await self._repo.list_devices(user_id=user_id, school_id=school_id)
+    async def list_devices(
+        self,
+        *,
+        user_id: uuid.UUID | None,
+        school_id: uuid.UUID,
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Device], int, int, str | None, str | None]:
+        """A user's own registered devices, or — when user_id is None — every
+        device in the school (the administrator's view)."""
+        if user_id is None:
+            return await self._repo.list_school_devices(
+                school_id=school_id,
+                page_size=page_size,
+                cursor=cursor,
+                backward=backward,
+            )
+        return await self._repo.list_devices(
+            user_id=user_id,
+            school_id=school_id,
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+        )
+
+    async def approve_device(self, *, school_id: uuid.UUID, device_id: uuid.UUID) -> bool:
+        """Approve a pending login device (round-1 D1, `devices.manage`). The
+        approved browser may sign in from its next attempt."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id:
+            return False
+        return await self._repo.approve_device(device_id)
 
     async def revoke_device(
-        self, *, user_id: uuid.UUID, school_id: uuid.UUID, device_id: uuid.UUID
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        device_id: uuid.UUID,
+        is_manager: bool = False,
     ) -> bool:
         """Revoke a device (spec §13.1 — revoke a compromised device). The
-        device's local data is wiped by the CLIENT on its next contact."""
+        device's local data is wiped by the CLIENT on its next contact.
+        A `devices.manage` holder may revoke ANY school device; everyone else
+        only their own."""
         device = await self._repo.get_device_by_id(device_id)
-        if device is None or device.school_id != school_id or device.user_id != user_id:
+        if device is None or device.school_id != school_id:
+            return False
+        if device.user_id != user_id and not is_manager:
             return False
         if device.revoked_at is None:
             await self._repo.revoke_device(device.id)
+        return True
+
+    async def reregister_device(
+        self,
+        *,
+        user_id: uuid.UUID,
+        school_id: uuid.UUID,
+        device_id: uuid.UUID,
+        is_manager: bool = False,
+    ) -> bool:
+        """Re-register a revoked login device (owner ruling 2026-12-29).
+
+        A revoked browser identity could never sign in again — the revoked row
+        was returned forever, so the error copy "have an administrator register
+        it again under Devices" was not actually possible. This makes it true:
+        the device returns to `pending_approval` with its token hash cleared,
+        so the same browser identity can be approved afresh and complete a new
+        tokenized login. Only login-gated (`identity`-carrying) and revoked
+        devices qualify; re-registering an active device is refused (False →
+        404), mirroring revoke's scoping (managers may touch any school device,
+        everyone else only their own)."""
+        device = await self._repo.get_device_by_id(device_id)
+        if device is None or device.school_id != school_id:
+            return False
+        if device.user_id != user_id and not is_manager:
+            return False
+        if device.revoked_at is None or device.identity is None:
+            return False
+        device.revoked_at = None
+        device.pending_approval = True
+        device.identity_token_hash = None
         return True

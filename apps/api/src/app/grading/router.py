@@ -1,4 +1,4 @@
-"""Grading router â€” schemes, processing, results (Phase 4).
+"""Grading router — schemes, processing, results (Phase 4).
 
 HTTP layer only; logic in `grading.service`. Every route declares `require`
 (route-coverage guard); tenant-data routes use `get_actor_db` so the RLS
@@ -6,27 +6,29 @@ context is set from the JWT.
 
 Permission mapping (the seeded catalogue has no dedicated scheme/results
 read permission):
-  - scheme read            â†’ assessments.view   (scheme config rides the
+  - scheme read            → assessments.view   (scheme config rides the
                                                   assessment-config surface)
-  - scheme create/activate â†’ assessments.manage  (same lifecycle as templates)
-  - processing             â†’ results.process     (spec's exact permission)
-  - runs/results read      â†’ scores.view         (pre-publication results are
+  - scheme create/activate → assessments.manage  (same lifecycle as templates)
+  - processing             → results.process     (spec's exact permission)
+  - runs/results read      → scores.view         (pre-publication results are
                                                   computed scores; a dedicated
                                                   results.view is a Phase 8
                                                   hardening candidate)
 """
 
-# ruff: noqa: B008  â€” Depends(require(...)) in defaults is the FastAPI idiom.
+# ruff: noqa: B008  — Depends(require(...)) in defaults is the FastAPI idiom.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.dependency import get_actor_db, require
 from app.access.service import Actor
 from app.grading import schemas
 from app.grading.service import GradingService
+from app.platform.idempotency import idempotent_response, require_idempotency_key
+from app.platform.pagination import Page, parse_cursor_pair, validate_page_size
 
 router = APIRouter(tags=["grading"])
 
@@ -37,12 +39,13 @@ router = APIRouter(tags=["grading"])
 @router.post("/grading-schemes", response_model=schemas.SchemeResponse, status_code=201)
 async def create_scheme(
     body: schemas.SchemeCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
     """Save a scheme definition: a new name starts at draft version 1, an
-    existing name creates the NEXT version â€” editing never rewrites an
-    existing version (spec Â§9.4)."""
+    existing name creates the NEXT version — editing never rewrites an
+    existing version (spec §9.4)."""
     service = GradingService(session)
     row = await service.create_scheme(actor.school_id, body, actor)
     await session.commit()
@@ -73,10 +76,11 @@ async def get_scheme(
 @router.post("/grading-schemes/{scheme_id}/activate", response_model=schemas.SchemeResponse)
 async def activate_scheme(
     scheme_id: UUID,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("assessments.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.SchemeResponse:
-    """Draft â†’ active; the previously active version of the same scheme name
+    """Draft → active; the previously active version of the same scheme name
     is retired. Processing cites an exact version, so retiring changes
     nothing already recorded."""
     service = GradingService(session)
@@ -92,41 +96,68 @@ async def activate_scheme(
 async def process_results(
     assessment_id: UUID,
     body: schemas.ProcessRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("results.process")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Queue result processing (202 â€” async, spec Â§8). The body names the
+    """Queue result processing (202 — async, spec §8). The body names the
     scheme VERSION to use; the template version is the one the assessment
-    pins. Recalculation is explicit and creates a NEW run (spec Â§9.4); the
-    job's progress is at GET /jobs/{job_id}."""
-    service = GradingService(session)
-    job, run = await service.enqueue_process(actor.school_id, assessment_id, body.scheme_id, actor)
-    await session.commit()
+    pins. Recalculation is explicit and creates a NEW run (spec §9.4); the
+    job's progress is at GET /jobs/{job_id}.
 
-    from app.platform.job_queue import enqueue_job
+    Idempotent: a retry with the same key and body returns the stored 202
+    (the original run) instead of enqueueing a second processing job."""
 
-    await enqueue_job(job.id, "process_results")
-    return {
-        "job_id": str(job.id),
-        "run_id": str(run.id),
-        "status_url": f"/api/v1/jobs/{job.id}",
-    }
+    async def handler() -> tuple[int, dict[str, str]]:
+        service = GradingService(session)
+        job, run = await service.enqueue_process(
+            actor.school_id, assessment_id, body.scheme_id, actor
+        )
+        await session.commit()
+
+        from app.platform.job_queue import enqueue_job
+
+        await enqueue_job(job.id, "process_results")
+        return 202, {
+            "job_id": str(job.id),
+            "run_id": str(run.id),
+            "status_url": f"/api/v1/jobs/{job.id}",
+        }
+
+    _, body_out = await idempotent_response(key, body.model_dump(mode="json"), handler)
+    return body_out
 
 
 @router.get(
     "/assessments/{assessment_id}/processing-runs",
-    response_model=list[schemas.RunResponse],
+    response_model=Page[schemas.RunResponse],
 )
 async def list_processing_runs(
     assessment_id: UUID,
     actor: Actor = Depends(require("scores.view")),
     session: AsyncSession = Depends(get_actor_db),
-) -> list[schemas.RunResponse]:
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.RunResponse]:
     """Run history for the assessment, newest first; older runs are retained
-    (spec Â§9.4)."""
+    (spec §9.4). Keyset-paginated."""
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
     service = GradingService(session)
-    rows = await service.list_runs(actor.school_id, assessment_id)
-    return [schemas.RunResponse.model_validate(r) for r in rows]
+    rows, total, returned, next_cursor, prev_cursor = await service.list_runs(
+        actor.school_id,
+        assessment_id,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
+    )
+    return Page[schemas.RunResponse](
+        items=[schemas.RunResponse.model_validate(r) for r in rows],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.get("/assessments/{assessment_id}/results", response_model=schemas.ResultsResponse)

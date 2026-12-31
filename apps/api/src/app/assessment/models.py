@@ -120,8 +120,10 @@ class Assessment(Base):
     subject_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("subjects.id"), nullable=False
     )
-    template_version_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("assessment_template_versions.id"), nullable=False
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("assessment_template_versions.id"),
+        nullable=True,
     )
     workflow_state: Mapped[str] = mapped_column(
         SAEnum(*WORKFLOW_STATES, name="workflowstate", native_enum=True),

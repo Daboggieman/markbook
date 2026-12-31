@@ -25,6 +25,7 @@ from app.access.models import Role
 from app.access.repository import AccessRepository
 from app.access.service import authorize
 from app.platform.errors import NOT_FOUND, VALIDATION_ERROR, ProblemError
+from app.platform.idempotency import require_idempotency_key
 
 router = APIRouter()
 
@@ -88,6 +89,7 @@ async def list_roles(
 )
 async def create_role(
     body: schemas.RoleCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("roles.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.RoleWithPermissions:
@@ -113,17 +115,106 @@ async def create_role(
 async def assign_role_permissions(
     role_id: UUID,
     body: schemas.RolePermissionAssign,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("roles.manage")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> schemas.RoleWithPermissions:
     """Attach (or re-scope) permission codes on a role, one scope for all."""
     repo = AccessRepository(session)
     role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "The Super Admin role's grants cannot be changed",
+            status=422,
+        )
     await _validated_codes(repo, body.permission_codes)
     for code in body.permission_codes:
         await repo.assign_permission_to_role(role.id, code, body.scope_type)
     grants = await repo.permissions_for_roles([role.id])
     return _with_permissions(role, grants)
+
+
+@router.patch(
+    "/roles/{role_id}",
+    response_model=schemas.RoleResponse,
+    dependencies=[Depends(require("roles.manage"))],
+)
+async def update_role(
+    role_id: UUID,
+    body: schemas.RoleUpdate,
+    actor: Actor = Depends(require("roles.manage")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> schemas.RoleResponse:
+    """Rename a role and/or set its description. Preset roles may be renamed
+    too (the labels are a starting point, not a cage). Super-admin roles keep
+    their name — the "Super Admin" marker is load-bearing in several places."""
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(VALIDATION_ERROR, "The Super Admin role cannot be renamed", status=422)
+    name = body.name or role.name
+    existing = await repo.roles_for_school(actor.school_id)
+    if any(r.id != role_id and r.name == name for r in existing):
+        raise ProblemError(VALIDATION_ERROR, f"A role named '{name}' already exists", status=409)
+    role = await repo.rename_role(
+        role_id,
+        name=name,
+        description=body.description if body.description is not None else role.description,
+    )
+    return schemas.RoleResponse.model_validate(role)
+
+
+@router.delete(
+    "/roles/{role_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require("roles.delete"))],
+)
+async def delete_role(
+    role_id: UUID,
+    actor: Actor = Depends(require("roles.delete")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> None:
+    """Delete a custom role. Super-admin and preset roles are protected.
+    Because grants are re-read from the database on every request, deleting a
+    role revokes it from its holders IMMEDIATELY (the cascade drops the
+    user-role junctions and the role's permission grants)."""
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(VALIDATION_ERROR, "The Super Admin role cannot be deleted", status=422)
+    if role.is_preset:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "Preset roles cannot be deleted; create a duplicate and assign it instead",
+            status=422,
+        )
+    await repo.delete_role(role_id)
+
+
+@router.delete(
+    "/roles/{role_id}/permissions/{permission_code}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require("roles.manage"))],
+)
+async def remove_role_permission(
+    role_id: UUID,
+    permission_code: str,
+    actor: Actor = Depends(require("roles.manage")),
+    session: AsyncSession = Depends(get_actor_db),
+) -> None:
+    """Detach one permission from a role (the counterpart of the assign
+    route). A role may end up with no grants — that is a valid view-only
+    role; the UI still shows it."""
+    repo = AccessRepository(session)
+    role = await _school_role(repo, role_id, actor.school_id)
+    if role.is_super_admin:
+        raise ProblemError(
+            VALIDATION_ERROR,
+            "The Super Admin role's grants cannot be changed",
+            status=422,
+        )
+    await repo.remove_permission_from_role(role.id, permission_code)
 
 
 # ---------------------------------------------------------------------------
@@ -160,8 +251,15 @@ async def list_user_roles(
     actor: Actor = Depends(require("users.view")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> list[schemas.RoleResponse]:
-    """Roles the user holds — the per-user management screen reads this."""
+    """Roles the user holds — the per-user management screen reads this.
+    The target user must be in the actor's school (RLS would hide foreign
+    rows anyway; this keeps the API surface consistent with assign/revoke)."""
     repo = AccessRepository(session)
+    from app.identity.service import IdentityService
+
+    user = await IdentityService(session).get_user(user_id)
+    if user is None or user.school_id != actor.school_id:
+        raise ProblemError(NOT_FOUND, "User not found", status=404)
     return [schemas.RoleResponse.model_validate(r) for r in await repo.roles_for_user(user_id)]
 
 
@@ -169,6 +267,7 @@ async def list_user_roles(
 async def assign_role_to_user(
     user_id: UUID,
     body: schemas.UserRoleAssign,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("users.edit")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, object]:
@@ -196,7 +295,15 @@ async def revoke_role_from_user(
     actor: Actor = Depends(require("users.edit")),
     session: AsyncSession = Depends(get_actor_db),
 ) -> dict[str, object]:
-    """Revoke one role grant."""
+    """Revoke one role grant. Both the user and the role must live in the
+    actor's school (RLS would block a foreign grant revoke anyway; this keeps
+    the responses clean instead of a silent no-op)."""
     repo = AccessRepository(session)
+    from app.identity.service import IdentityService
+
+    user = await IdentityService(session).get_user(user_id)
+    if user is None or user.school_id != actor.school_id:
+        raise ProblemError(NOT_FOUND, "User not found", status=404)
+    role = await _school_role(repo, role_id, actor.school_id)
     removed = await repo.unassign_role_from_user(user_id, role_id)
-    return {"removed": removed, "user_id": str(user_id), "role_id": str(role_id)}
+    return {"removed": removed, "user_id": str(user_id), "role_id": str(role.id)}

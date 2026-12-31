@@ -12,9 +12,10 @@ show names, and academic owns enrolments, so the join lives here rather than
 duplicating a roster service method.
 """
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.academic.models import ClassSubject, Enrolment, SubjectEnrolment, TeacherAssignment, Term
@@ -25,7 +26,9 @@ from app.assessment.models import (
     Score,
     ScoreChange,
 )
+from app.grading.models import ResultProcessingRun
 from app.people.models import Student
+from app.platform.pagination import Cursor, page_window
 
 
 class AssessmentRepository:
@@ -142,6 +145,50 @@ class AssessmentRepository:
         )
         return result.scalar_one_or_none()
 
+    # ---- G2 guarded delete -----------------------------------------------------
+    # An assessment is deleted only when NOTHING historical references it:
+    # any score, any workflow approval record, any published document or any
+    # result-processing run refuses the delete (spec "history is not writable").
+    # The approval/document counts are raw SQL on purpose: pulling the
+    # workflow ORM models in here would make app.grading reach app.workflow
+    # through this repository (layered-contract violation) — the same reason
+    # academic's delete guards count with text().
+
+    async def count_assessment_attachments(self, school_id: UUID, assessment_id: UUID) -> int:
+        score_n = await self._s.execute(
+            select(func.count())
+            .select_from(Score)
+            .where(Score.school_id == school_id, Score.assessment_id == assessment_id)
+        )
+        approval_n = await self._s.execute(
+            text("SELECT count(*) FROM approval_records "
+                 "WHERE school_id = :sid AND assessment_id = :aid"),
+            {"sid": school_id, "aid": assessment_id},
+        )
+        doc_n = await self._s.execute(
+            text("SELECT count(*) FROM published_documents "
+                 "WHERE school_id = :sid AND assessment_id = :aid"),
+            {"sid": school_id, "aid": assessment_id},
+        )
+        run_n = await self._s.execute(
+            select(func.count())
+            .select_from(ResultProcessingRun)
+            .where(
+                ResultProcessingRun.school_id == school_id,
+                ResultProcessingRun.assessment_id == assessment_id,
+            )
+        )
+        return (
+            int(score_n.scalar_one())
+            + int(approval_n.scalar_one())
+            + int(doc_n.scalar_one())
+            + int(run_n.scalar_one())
+        )
+
+    async def delete_assessment(self, assessment: Assessment) -> None:
+        await self._s.delete(assessment)
+        await self._s.flush()
+
     async def get_assessment_by_natural_key(
         self,
         school_id: UUID,
@@ -168,20 +215,31 @@ class AssessmentRepository:
         self,
         school_id: UUID,
         *,
+        session_id: UUID | None = None,
         term_id: UUID | None = None,
         class_id: UUID | None = None,
         subject_id: UUID | None = None,
         workflow_state: str | None = None,
         teacher_user_id: UUID | None = None,
-    ) -> list[Assessment]:
-        """Assessments for the school, newest first.
+        page_size: int = 50,
+        cursor: Cursor | None = None,
+        backward: bool = False,
+    ) -> tuple[list[Assessment], int, int, str | None, str | None]:
+        """Assessments for the school, newest first, keyset-paginated.
 
-        `teacher_user_id` narrows to the `assigned` scope (spec §7.2): the
-        assessment's (term→session, class, section, subject) must be covered by
-        one of the teacher's assignments — a NULL assignment section/subject
-        means "any section/subject", mirroring people.repository's filter.
+        Returns (page_rows, total_for_filter, returned, next_cursor,
+        prev_cursor). `session_id` (year group) narrows by the assessment's
+        term's session. `teacher_user_id` narrows to the `assigned` scope
+        (spec §7.2): the assessment's (term→session, class, section, subject)
+        must be covered by one of the teacher's assignments — a NULL
+        assignment section/subject means "any section/subject", mirroring
+        people.repository's filter.
         """
         stmt = select(Assessment).where(Assessment.school_id == school_id)
+        if session_id is not None:
+            stmt = stmt.join(Term, Term.id == Assessment.term_id).where(
+                Term.session_id == session_id
+            )
         if term_id is not None:
             stmt = stmt.where(Assessment.term_id == term_id)
         if class_id is not None:
@@ -207,8 +265,18 @@ class AssessmentRepository:
                 .exists()
             )
         stmt = stmt.order_by(Assessment.created_at.desc(), Assessment.id)
-        result = await self._s.execute(stmt)
-        return list(result.scalars().all())
+        return await page_window(
+            self._s,
+            stmt,
+            sort_col=Assessment.created_at,
+            pk_col=Assessment.id,
+            sort_value_of=lambda a: a.created_at.isoformat(),
+            sort_value_cast=lambda s: datetime.fromisoformat(s),
+            page_size=page_size,
+            cursor=cursor,
+            backward=backward,
+            descending=True,
+        )
 
     # ---- scores & ledger ---------------------------------------------------------
 

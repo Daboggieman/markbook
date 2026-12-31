@@ -189,17 +189,26 @@ def create_app() -> FastAPI:
                     row[5],
                 )
 
-        await metrics.collect_jobs(gather)
+        # A DB blip must not 500 the scrape — the whole point of /metrics is
+        # that it renders. On failure we log and render the (stale) collectors.
+        try:
+            await metrics.collect_jobs(gather)
+        except Exception:
+            from app.platform.logging import get_logger
+
+            get_logger("metrics").exception("metrics_collect_failed")
         response = PlainTextResponse(metrics.render())
         response.headers["Content-Type"] = "text/plain; version=0.0.4; charset=utf-8"
         return response
 
     # Import and include routers here. Phase 2 adds people and academic;
     # Phase 3 adds assessment; Phase 4 adds grading; Phase 5 adds workflow
-    # and documents; Phase 7 adds sync.
+    # and documents; Phase 7 adds sync; Phase 8 adds the dashboard summary.
     from app.academic.router import router as academic_router
     from app.access.router import router as access_router
     from app.assessment.router import router as assessment_router
+    from app.audit.router import router as audit_router
+    from app.dashboard.router import router as dashboard_router
     from app.documents.router import router as documents_router
     from app.grading.router import router as grading_router
     from app.identity.router import router as identity_router
@@ -209,9 +218,11 @@ def create_app() -> FastAPI:
 
     app.include_router(identity_router, prefix="/api/v1", tags=["identity"])
     app.include_router(access_router, prefix="/api/v1", tags=["access"])
+    app.include_router(audit_router, prefix="/api/v1")
     app.include_router(people_router, prefix="/api/v1")
     app.include_router(academic_router, prefix="/api/v1")
     app.include_router(assessment_router, prefix="/api/v1")
+    app.include_router(dashboard_router, prefix="/api/v1")
     app.include_router(grading_router, prefix="/api/v1")
     app.include_router(workflow_router, prefix="/api/v1")
     app.include_router(documents_router, prefix="/api/v1")

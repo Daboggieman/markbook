@@ -8,8 +8,8 @@ app is *meant* to be.
 that dates quickly. Everything else is reference and stays true until the thing it describes
 changes.
 
-Last updated: **2026-12-04** — Phase 7 (desktop + sync) closed; the staging rule updated to
-match the user's current instruction (staging is the agent's; commit and push are the user's).
+Last updated: **2026-12-29** — Phase 8 hardening + the hosting model flip to local-first
+with VERSAL (see docs 16–17).
 
 ## The resume point
 
@@ -49,6 +49,13 @@ it elsewhere — multiple copies diverge, and a stale copy is worse than no copy
 | [`07-security-notes.md`](07-security-notes.md) | Security implementation details, the audit chain, Super Admin protections, MFA enforcement | Implementing auth or audit |
 | [`08-repo-structure-and-hygiene.md`](08-repo-structure-and-hygiene.md) | Repo hygiene, environment variables, import-linter, the ADR process | Before git housekeeping |
 | [`09-phase-acceptance.md`](09-phase-acceptance.md) | Phase-by-phase sign-off record | Closing a phase |
+| [`16-local-first-deployment-solutions.md`](16-local-first-deployment-solutions.md) | The full landscape of hosting options and the reasoning behind the local-first pick | Questioning the hosting model |
+| [`17-versal-decision-record.md`](17-versal-decision-record.md) | **The complete, settled decision: markbook flips to school boxes; VERSAL is the standalone governing/orchestration project the owner runs; backups are incremental; encryption is non-negotiable; the one OPEN line is the liability guard** | Resuming or building VERSAL; any architecture question |
+
+> **Note:** the canonical copy of doc 17 now lives at
+> `versal/docs/decision-record-versal.md`. The 17 row above points to
+> the historical markbook copy.
+
 
 ## Keeping it usable
 

@@ -1,14 +1,14 @@
-"""Identity router â€” HTTP layer only (Phase 1).
+"""Identity router — HTTP layer only (Phase 1).
 
 Every route declares `require(...)` or `@public` (route-coverage guard).
 Business logic lives in `identity.service`; this module never touches
 repositories directly.
 """
-# ruff: noqa: B008  â€” Depends(require(...)) in defaults is the FastAPI idiom.
+# ruff: noqa: B008  — Depends(require(...)) in defaults is the FastAPI idiom.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.access.dependency import authenticated, get_actor_db, load_grants, public, require
 from app.access.schemas import UserProfileResponse
@@ -17,6 +17,8 @@ from app.identity import schemas
 from app.identity.service import IdentityService
 from app.platform.db import tenant_session
 from app.platform.errors import ProblemError
+from app.platform.idempotency import require_idempotency_key
+from app.platform.pagination import Page
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -41,9 +43,9 @@ async def login(
     request: Request,
     body: schemas.LoginRequest,
 ) -> schemas.LoginResponse:
-    """Password login. Throttled per (email, IP) and per IP (spec Â§7.1)."""
+    """Password login. Throttled per (email, IP) and per IP (spec §7.1)."""
     ip = _client_ip(request)
-    # Seed School is the single tenant at launch (spec Â§5).
+    # Seed School is the single tenant at launch (spec §5).
     school_id = UUID("00000000-0000-7000-8000-000000000001")
     async with tenant_session(str(school_id)) as session:
         service = IdentityService(session)
@@ -55,6 +57,8 @@ async def login(
             user_agent=request.headers.get("User-Agent"),
             device_label=body.device_label,
             device_platform=body.device_platform,
+            device_id=body.device_id,
+            device_token=body.device_token,
         )
         return response
 
@@ -78,7 +82,7 @@ async def logout(
     actor: Actor = Depends(authenticated()),
     session=Depends(get_actor_db),
 ) -> dict[str, str]:
-    """Revoke the current session (spec Â§7.1).
+    """Revoke the current session (spec §7.1).
 
     Self-service: any signed-in principal may end their OWN session — a
     permission gate here (e.g. sessions.manage) would 403 every ordinary
@@ -188,23 +192,64 @@ async def mfa_verify(
 
 @router.get(
     "/users",
-    response_model=list[schemas.UserListItem],
+    response_model=Page[schemas.UserListItem],
     dependencies=[Depends(require("users.view"))],
 )
 async def list_users(
     actor: Actor = Depends(require("users.view")),
     session=Depends(get_actor_db),
-) -> list[schemas.UserListItem]:
-    """List users scoped to the actor's school (RLS enforced)."""
-    from sqlalchemy import select
+    q: str | None = Query(default=None, max_length=100),
+    class_id: UUID | None = Query(default=None),
+    page_size: int | None = Query(default=None, ge=1, le=200),
+    cursor: str | None = Query(default=None),
+    before: str | None = Query(default=None),
+) -> Page[schemas.UserListItem]:
+    """List staff scoped to the actor's school (RLS enforced), searchable by
+    name / email / username / staff number and filterable by class
+    (a teaching assignment to that class). Paginated (spec §2.3)."""
+    from sqlalchemy import func, select
 
+    from app.academic.models import TeacherAssignment
     from app.identity.models import User
+    from app.platform.pagination import page_window, parse_cursor_pair, validate_page_size
 
-    result = await session.execute(
-        select(User).where(User.school_id == actor.school_id).order_by(User.email)
+    stmt = select(User).where(User.school_id == actor.school_id)
+    if q:
+        needle = f"%{q.lower()}%"
+        stmt = stmt.where(
+            func.lower(User.email).like(needle)
+            | func.lower(User.username).like(needle)
+            | func.lower(User.full_name).like(needle)
+            | func.lower(User.staff_no).like(needle)
+        )
+    if class_id is not None:
+        stmt = stmt.where(
+            select(TeacherAssignment.id)
+            .where(
+                TeacherAssignment.teacher_user_id == User.id,
+                TeacherAssignment.school_id == actor.school_id,
+                TeacherAssignment.class_id == class_id,
+            )
+            .exists()
+        )
+    walk_cursor, backward = parse_cursor_pair(cursor, before)
+    rows, total, returned, next_cursor, prev_cursor = await page_window(
+        session,
+        stmt,
+        sort_col=User.email,
+        pk_col=User.id,
+        sort_value_of=lambda u: u.email,
+        page_size=validate_page_size(page_size),
+        cursor=walk_cursor,
+        backward=backward,
     )
-    users = result.scalars().all()
-    return [schemas.UserListItem.model_validate(u) for u in users]
+    return Page[schemas.UserListItem](
+        items=[schemas.UserListItem.model_validate(u) for u in rows],
+        total=total,
+        page_size=returned,
+        next_cursor=next_cursor,
+        prev_cursor=prev_cursor,
+    )
 
 
 @router.post(
@@ -215,6 +260,7 @@ async def list_users(
 )
 async def create_user(
     body: schemas.UserCreate,
+    _key: str = Depends(require_idempotency_key),
     actor: Actor = Depends(require("users.create")),
     session=Depends(get_actor_db),
 ) -> schemas.UserResponse:
@@ -232,6 +278,8 @@ async def create_user(
         email=body.email,
         username=body.username,
         password=body.password,
+        full_name=body.full_name,
+        staff_no=body.staff_no,
         is_super_admin=body.is_super_admin,
     )
     return schemas.UserResponse.model_validate(user)
@@ -250,7 +298,7 @@ async def change_user_status(
 ) -> schemas.UserResponse:
     """Change a user's status (active/suspended/deactivated).
 
-    Deactivating the last active Super Admin returns 409 (spec Â§7.1 D9).
+    Deactivating the last active Super Admin returns 409 (spec §7.1 D9).
     """
     service = IdentityService(session)
     user = await service.set_user_status(user_id=user_id, new_status=body.status)

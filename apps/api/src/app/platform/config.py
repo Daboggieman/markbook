@@ -7,6 +7,7 @@ for local dev only; production must set real environment variables.
 
 from functools import lru_cache
 
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +48,30 @@ class Settings(BaseSettings):
     # Auth (used from Phase 1; declared here so config is complete)
     jwt_secret: str = "dev-only-change-me"  # noqa: S105 - dev default; env wins in prod
     jwt_algorithm: str = "HS256"
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _jwt_secret_strength(cls, v: str, info: ValidationInfo) -> str:
+        """A staging/prod boot with a weak HS256 key fails fast instead of
+        silently signing forgeable tokens.
+
+        The dev default (17 bytes) and the `.env.example` placeholder stay
+        short on purpose — they are local-only. The moment the environment is
+        `staging` or `prod`, the signing key MUST be 32+ bytes; a too-short
+        value is a misconfiguration (someone copied dev settings, or the key
+        was truncated), and PyJWT above a threshold flags it as insecure —
+        enforce it here at boot, where the message is actionable.
+        """
+        env = (info.data or {}).get("environment", "dev")
+        if env in ("staging", "prod") and len(v.encode("utf-8")) < 32:
+            raise ValueError(
+                "MARKBOOK_JWT_SECRET must be at least 32 bytes when "
+                "MARKBOOK_ENVIRONMENT is staging/prod (HS256 signing key "
+                "strength). Generate one with: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return v
+
     access_token_ttl_seconds: int = 900  # 10-15 min per spec §7.1
     refresh_token_ttl_seconds: int = 60 * 60 * 24 * 14
     reauth_window_seconds: int = 300  # step-up credential check validity (spec §7.1)

@@ -17,6 +17,16 @@ class LoginRequest(BaseModel):
     password: Annotated[str, Field(min_length=1)]
     device_label: str | None = None
     device_platform: str | None = None
+    # Round-1 D1: the client's stable per-browser identity. The login gate
+    # requires it — a registered device may sign in, the first login under a
+    # school with no active devices registers this identity, and any other
+    # identity is rejected until approved in Devices.
+    device_id: str | None = Field(default=None, max_length=64)
+    # Round-1 D1 follow-up: the server-issued device token. A registered
+    # device presents it as its sign-in credential. It is NULL while this
+    # device has been approved but not yet completed a tokenized login, and
+    # on the very first (bootstrap) login of a new school.
+    device_token: str | None = Field(default=None, max_length=64)
 
 
 class LoginResponse(BaseModel):
@@ -27,6 +37,11 @@ class LoginResponse(BaseModel):
     user_id: UUID
     school_id: UUID
     requires_mfa: bool = False
+    # Round-1 D1 follow-up: a freshly minted device token, present only when
+    # this login completed the device's first tokenized sign-in (bootstrap or
+    # first login after an administrator's approval). The client stores it and
+    # presents it on every later login.
+    device_token: str | None = None
 
 
 class RefreshRequest(BaseModel):
@@ -78,6 +93,8 @@ class UserCreate(BaseModel):
     email: EmailStr
     username: Annotated[str, Field(min_length=2, max_length=50)]
     password: Annotated[str, Field(min_length=8, max_length=128)]  # hashed; never plaintext in resp
+    full_name: Annotated[str, Field(min_length=1, max_length=150)] | None = None
+    staff_no: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     role_ids: list[UUID] = []
     is_super_admin: bool = False
 
@@ -85,6 +102,8 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     email: EmailStr | None = None
     username: Annotated[str, Field(min_length=2, max_length=50)] | None = None
+    full_name: Annotated[str, Field(min_length=1, max_length=150)] | None = None
+    staff_no: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     status: str | None = Field(default=None, pattern="^(active|suspended|deactivated)$")
     mfa_enabled: bool | None = None
 
@@ -96,6 +115,8 @@ class UserResponse(BaseModel):
     school_id: UUID
     email: str
     username: str
+    full_name: str | None = None
+    staff_no: str | None = None
     is_super_admin: bool
     status: str
     mfa_enabled: bool
@@ -112,6 +133,8 @@ class UserListItem(BaseModel):
     id: UUID
     email: str
     username: str
+    full_name: str | None = None
+    staff_no: str | None = None
     is_super_admin: bool
     status: str
     mfa_enabled: bool

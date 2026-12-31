@@ -141,23 +141,27 @@ async def test_scoped_list_respects_teacher_assignments(
 
     async with maker() as session:
         svc = PeopleService(session)
-        assigned = await svc.list_students(
-            scope="assigned",
-            school_id=school,
-            teacher_user_id=teacher,
-            session_id=ids["from_session_id"],
-        )
+        assigned = (
+            await svc.list_students(
+                scope="assigned",
+                school_id=school,
+                teacher_user_id=teacher,
+                session_id=ids["from_session_id"],
+            )
+        )[0]
         assert {s.id for s in assigned} == {s1.id, s2.id}, "only the assigned class"
 
-        everyone = await svc.list_students(
-            scope="school",
-            school_id=school,
-            session_id=ids["from_session_id"],
-        )
+        everyone = (
+            await svc.list_students(
+                scope="school",
+                school_id=school,
+                session_id=ids["from_session_id"],
+            )
+        )[0]
         assert {s.id for s in everyone} == {s1.id, s2.id, outsider.id}
 
         own_scope = await svc.list_students(scope="own", school_id=school, teacher_user_id=teacher)
-        assert own_scope == []
+        assert own_scope[0] == []
 
 
 async def test_assignment_section_narrowing(maker: async_sessionmaker) -> None:
@@ -199,12 +203,14 @@ async def test_assignment_section_narrowing(maker: async_sessionmaker) -> None:
 
     async with maker() as session:
         svc = PeopleService(session)
-        assigned = await svc.list_students(
-            scope="assigned",
-            school_id=school,
-            teacher_user_id=teacher,
-            session_id=ids["from_session_id"],
-        )
+        assigned = (
+            await svc.list_students(
+                scope="assigned",
+                school_id=school,
+                teacher_user_id=teacher,
+                session_id=ids["from_session_id"],
+            )
+        )[0]
         assert {s.id for s in assigned} == {s1.id}
 
 
