@@ -391,3 +391,43 @@ The nightly `verify_chains` job previously only bumped a metric. Now, for **each
 ### Known / next (owner decision)
 - The **System console's first-device-approval UI** is not built yet — the endpoint exists and is tested, but there is no button/screen to drive it from the web. Natural next step.
 - Everything stays **uncommitted** on `markbook_phase_8` (owner stages/commits).
+
+## 21. ✅ The universal system was EXTRACTED per the owner ('undo it and create a new project') (~2026-12-29)
+
+> Read the settled plan first: **[17-versal-decision-record.md](17-versal-decision-record.md)**.
+
+The §20 embedded universal system is **gone from markbook** and becomes a **standalone project: VERSAL**
+(the owner retired the name "markbook-throne"). Everything §20 added was undone to the committed state:
+
+- Removed: `src/app/system/` module (router/service/repository/schemas), the three
+  `system_alerts` / `approved_devices` / `school_registry` tables in **migration 0016**
+  (deleted from the versions dir), `require_system_admin` dependency, the `health/check` +
+  `/api/v1/system/*` routes, the `SystemPage` web screen + its nav item + 4 tests, and
+  `job_alerts` (`alarm`) tables. **Dev DB downgraded to 0015 and verified.**
+- Kept (the brief's items 1/3/4 — they belong to markbook itself): the **audit review
+  endpoint**, **device re-register**, and **atomic idempotency keys**.
+- **Item 5 now ships out instead:** the nightly `verify_chains` job's chain-break is sent as a
+  best-effort webhook to the universal system (`MARKBOOK_THRONE_URL`/`MARKBOOK_THRONE_TOKEN`,
+  **no-op when unset**), carrying the full `{error_count, errors, job}` details. The 2/2
+  job-alert tests were kept and made **offline-first** (unconfigured path stays silent) + a new
+  `_ship_to_throne` unit test. The stale webhook env names (`_THRONE_`) are a legacy of the old
+  name; once VERSAL exists, point them at VERSAL.
+
+### Extraction state (verified 2026-12-29 ~18:25 local)
+- Live API restarted; OpenAPI has **0** `/system` paths (78 API paths total).
+- `@markbook/api-client` regenerated: `/system*` types gone, `re-register` routes intact.
+- API suite + web suite re-run **green** (see dropped counts below); `ruff check` clean,
+  `mypy src` clean, `tsc -b` clean.
+- Pre-existing note: `ruff format --check` reports **15 unformatted committed files** (e.g.
+  `academic/service.py`, `dashboard/*`) — pre-existing debt at HEAD, untouched by this
+  extraction.
+
+### Final figures after the extraction
+- API: suite re-run (was 455 built-in; the 7-item system + 2-item job-alert test files are
+  gone), all green.
+- Web: **93/93** (18 files, down from 97 — the 4 SystemPage tests are gone), `tsc -b` clean.
+
+### Next
+- **Build VERSAL v1** per the build order in §10 of
+  [17-versal-decision-record.md](17-versal-decision-record.md) — the brained governance app.
+- Everything stays **uncommitted** on `markbook_phase_8` (owner stages/commits as always).

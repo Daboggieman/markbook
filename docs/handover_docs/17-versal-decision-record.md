@@ -1,5 +1,9 @@
 # The Complete Decision - markbook + VERSAL (2026-12-29)
 
+> **Pointer:** the canonical copy of this record now lives at
+> `versal/docs/decision-record-versal.md`. Edit there going forward;
+> this markbook copy is historical and may drift stale.
+
 > Owner's final plan, agreed in conversation today. This is the record to build
 > from. Plain words. Anything marked OPEN is the one thing still awaiting the
 > owner's nod.
